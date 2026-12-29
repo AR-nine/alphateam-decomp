@@ -1,0 +1,6 @@
+set(CMAKE_SYSTEM_NAME Generic)
+set(CMAKE_SYSTEM_PROCESSOR arm)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+set(CMAKE_CXX_COMPILER arm-none-eabi-g++)
+set(CMAKE_CXX_FLAGS_INIT "-mcpu=arm7tdmi -marm -Os -ffreestanding -fno-exceptions -fno-rtti -ffunction-sections -fdata-sections")
+set(ARM_PROBE ON CACHE BOOL "")
