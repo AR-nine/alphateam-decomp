@@ -3,7 +3,7 @@
 #include "hal/host.hpp"
 #include <cstdio>
 int main(){
-    auto disk=hal::mount("extracted_game");
+
     auto host=hal::desktop("input test");
     host->poll();
     SDL_Event event{};
@@ -15,5 +15,13 @@ int main(){
     event.type=SDL_KEYDOWN;
     event.key.keysym.sym=SDLK_ESCAPE;
     if(SDL_PushEvent(&event)!=1 || !host->poll().quit) return 3;
-    std::puts("SDL event test PASS: Space down/up between frames, Escape");
+    event={};
+    event.type=SDL_MOUSEBUTTONDOWN;
+    event.button.button=SDL_BUTTON_LEFT;
+    event.button.x=576;
+    event.button.y=360;
+    if(SDL_PushEvent(&event)!=1) return 4;
+    auto click=host->poll();
+    if(!click.click || click.x!=0 || click.y!=0) return 5;
+    std::puts("SDL event test PASS: Space down/up between frames, Escape, center click");
 }
