@@ -15,7 +15,7 @@ void quad(std::vector<Vertex>& list,float x,float y,float w,float h,unsigned rgb
     }
 }
 int half(const uint8_t* p){return int16_t(p[0]|(p[1]<<8));}
-std::string label(const std::string& kind){
+std::string label(const std::string& kind,bool ru){
     static const std::map<std::string,std::string> names={
         {"U0179","ARROW"},{"U0177","JUMP"},{"U0023","SPRING"},{"U0164","STAIRS"},
         {"U0181","BELT"},{"U0198","LASER"},{"U0200","MIRROR"},{"U0132","V MIRROR"},
@@ -26,6 +26,20 @@ std::string label(const std::string& kind){
         {"U0017","CATAPULT"},{"U0022","LAUNCH"},{"U0057","NUDGE"},{"U0067","MOTOR"},
         {"U0157","DYNAMO"},{"U0166","L POWER"},{"U0175","MOTOR"},{"U0186","PUNCH"},
         {"U0204","LASER"},{"U0165","HANGER"}};
+    if(ru){
+        static const std::map<std::string,std::string> russian={
+            {"U0179",u8"СТРЕЛКА"},{"U0177",u8"ПРЫЖОК"},{"U0023",u8"БАТУТ"},{"U0164",u8"ЛЕСТНИЦА"},
+            {"U0181",u8"ЛЕНТА"},{"U0198",u8"ЛАЗЕР"},{"U0200",u8"ЗЕРКАЛО"},{"U0132",u8"ЗЕРКАЛО В"},
+            {"U0016",u8"БАШНЯ"},{"U0033",u8"ГОРКА"},{"U0045",u8"ПИТАНИЕ"},{"U0071",u8"МОТОР"},
+            {"U0074",u8"БЛОК"},{"U0078",u8"ЛЕБЕДКА"},{"U0026",u8"УДАР"},{"U0184",u8"ТУРБО"},
+            {"U0197A",u8"БОМБА"},{"U0197B",u8"ПУЛЬТ"},{"U0206",u8"КАЧЕЛИ"},{"U0027",u8"КАЧЕЛИ"},
+            {"U0038",u8"ПУШКА"},{"U0201",u8"ЗАПУСК"},{"U0188",u8"ЛИФТ"},{"U0004",u8"НЫРОК"},
+            {"U0017",u8"КАТАПУЛЬТА"},{"U0022",u8"ПУСК"},{"U0057",u8"ТОЛЧОК"},{"U0067",u8"МОТОР"},
+            {"U0157",u8"ДИНАМО"},{"U0166",u8"ДАТЧИК"},{"U0175",u8"МОТОР"},{"U0186",u8"УДАР"},
+            {"U0204",u8"ЛАЗЕР"},{"U0165",u8"ПОДВЕС"}};
+        auto localized=russian.find(kind);
+        if(localized!=russian.end()) return cp1251(localized->second);
+    }
     auto it=names.find(kind);
     return it==names.end()?kind:it->second;
 }
@@ -58,33 +72,35 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
     auto phase=m.state();
     bool plan=phase==Phase::Planning;
     unsigned accent=phase==Phase::Blocked?red:plan?gold:cyan;
+    bool ru=profile && profile->russian;
+    const char* localizedStates[]={u8"ПЛАН",u8"ЗАПУСК",u8"ПРОВАЛ",u8"ПОБЕДА"};
     const char* states[]={"PLANNING","RUNNING","FAILED","COMPLETE"};
     quad(panels,0,0,1152,48,ink,0,0,0,0,.96f);
     quad(panels,0,46,1152,2,accent);
     text(20,32,19,white,level);
-    text(455,30,13,muted,"ESC   MENU     M   MUSIC");
+    text(455,30,13,muted,ru?cp1251(u8"ESC   МЕНЮ     M   МУЗЫКА"):"ESC   MENU     M   MUSIC");
     quad(panels,980,10,156,27,accent);
-    text(1001,30,15,ink,states[unsigned(phase)]);
+    text(1001,30,15,ink,ru?cp1251(localizedStates[unsigned(phase)]):states[unsigned(phase)]);
     auto& tools=m.inventory();
     quad(panels,0,614,1152,106,ink,0,0,0,0,.96f);
-    text(16,637,14,cyan,"TOOLBOX   "+std::to_string(tools.size()));
-    if(tools.size()>Toolbox::perPage && plan) text(145,636,12,gold,"NEXT");
-    if(box.invalid) text(214,637,13,red,"INVALID TARGET   /   TRY ANOTHER POSITION OR PORT");
-    else if(!box.route.empty()) text(214,637,13,gold,"L   ADD PULLEY OR ENDPOINT      C   CANCEL");
-    else if(plan) text(210,637,12,white,"TAB  SELECT    E  PLACE    Q  TURN    P  FLIP    L  LINK    DEL  STORE    C  CANCEL");
-    else text(214,637,13,muted,"PLAN LOCKED");
-    text(954,637,13,gold,plan?"SPACE   START":"R   RESET");
+    text(16,637,14,cyan,(ru?cp1251(u8"ГАДЖЕТЫ   "):"TOOLBOX   ")+std::to_string(tools.size()));
+    if(tools.size()>Toolbox::perPage && plan) text(145,636,12,gold,ru?cp1251(u8"ДАЛЬШЕ"):"NEXT");
+    if(box.invalid) text(214,637,13,red,ru?cp1251(u8"ВЫБЕРИТЕ ДРУГУЮ ПОЗИЦИЮ ИЛИ РАЗЪЕМ"):"INVALID TARGET   /   TRY ANOTHER POSITION OR PORT");
+    else if(!box.route.empty()) text(214,637,13,gold,ru?cp1251(u8"L   ДОБАВИТЬ БЛОК ИЛИ КОНЕЦ      C   ОТМЕНА"):"L   ADD PULLEY OR ENDPOINT      C   CANCEL");
+    else if(plan) text(210,637,12,white,ru?cp1251(u8"TAB  ВЫБОР    E  СТАВИТЬ    Q  ПОВОРОТ    P  СМЕНА    L  СВЯЗЬ    DEL  УБРАТЬ"):"TAB  SELECT    E  PLACE    Q  TURN    P  FLIP    L  LINK    DEL  STORE    C  CANCEL");
+    else text(214,637,13,muted,ru?cp1251(u8"ПЛАН ЗАКРЕПЛЕН"):"PLAN LOCKED");
+    text(954,637,13,gold,ru?cp1251(plan?u8"ПРОБЕЛ   СТАРТ":u8"R   СБРОС"):(plan?"SPACE   START":"R   RESET"));
     for(int i=box.first();i<std::min(int(tools.size()),box.first()+Toolbox::perPage);++i){
         auto& item=objects[tools[i]];
         float x=128*(i-box.first())+5;
         bool chosen=i==box.selected;
         quad(panels,x,648,118,65,chosen?gold:0x203b52);
         quad(panels,x,648,118,3,chosen?white:item.visible?cyan:muted);
-        text(x+8,676,13,chosen?ink:white,label(item.kind));
+        text(x+8,676,13,chosen?ink:white,label(item.kind,ru));
         if(m.negative(tools[i])) text(x+94,700,12,chosen?ink:gold,"-");
-        text(x+8,701,11,chosen?ink:muted,std::to_string(i+1)+"   "+(item.visible?"FIELD":"STORED"));
+        text(x+8,701,11,chosen?ink:muted,std::to_string(i+1)+"   "+(ru?cp1251(item.visible?u8"ПОЛЕ":u8"ЗАПАС"):(item.visible?"FIELD":"STORED")));
     }
-    if(tools.empty()) text(16,690,15,muted,"NO MOVABLE GADGETS");
+    if(tools.empty()) text(16,690,15,muted,ru?cp1251(u8"НЕТ ПЕРЕНОСНЫХ ГАДЖЕТОВ"):"NO MOVABLE GADGETS");
     renderer.overlay(0,panels);
     flush();
 }
@@ -118,14 +134,15 @@ void Hud::menu(const Menu& m,bool muted){
     quad(panels,222,64,708,594,ink);
     if(!m.matches.empty()) quad(panels,930,154,214,350,0x142e44);
     quad(panels,222,64,708,5,gold);
-    text(246,112,24,white,"MISSION SELECT");
-    text(748,110,13,muted?0xa8c2d6:cyan,muted?"M   MUSIC OFF":"M   MUSIC ON");
-    text(246,140,12,0xa8c2d6,"ARROWS   NAVIGATE      ENTER   LOAD      ESC   RESUME");
+    bool ru=profile && profile->russian;
+    text(246,112,24,white,ru?cp1251(u8"ВЫБОР МИССИИ"):"MISSION SELECT");
+    text(748,110,13,muted?0xa8c2d6:cyan,ru?cp1251(muted?u8"M   МУЗЫКА ВЫКЛ":u8"M   МУЗЫКА ВКЛ"):(muted?"M   MUSIC OFF":"M   MUSIC ON"));
+    text(246,140,12,0xa8c2d6,ru?cp1251(u8"СТРЕЛКИ   ВЫБОР      ENTER   ЗАГРУЗИТЬ      ESC   НАЗАД"):"ARROWS   NAVIGATE      ENTER   LOAD      ESC   RESUME");
     for(int i=0;i<=4;++i){
         bool active=m.episode==i;
         float x=246+132*i;
         quad(panels,x,154,128,40,active?gold:0x203b52);
-        text(x+14,180,13,active?ink:white,i?"EPISODE "+std::to_string(i):"0   ALL");
+        text(x+14,180,13,active?ink:white,i?(ru?cp1251(u8"ЭПИЗОД "):"EPISODE ")+std::to_string(i):(ru?cp1251(u8"0   ВСЕ"):"0   ALL"));
     }
     int n=int(m.matches.size());
     for(int i=m.first();i<std::min(m.first()+Menu::rows,n);++i){
@@ -136,25 +153,26 @@ void Hud::menu(const Menu& m,bool muted){
         if(active) quad(panels,246,y,4,38,cyan);
         text(262,y+26,14,0xa8c2d6,std::to_string(i+1));
         text(325,y+26,15,active?cyan:white,name);
-        if(name.find("_SOLVED")!=name.npos) text(778,y+25,11,gold,"PRESET");
-        else if(active) text(797,y+25,12,cyan,"LOAD");
+        if(profile && profile->stars.count(name)) text(584,y+25,13,gold,ru?cp1251(u8"*  ПРОЙДЕНО"):"*  COMPLETE");
+        if(name.find("_SOLVED")!=name.npos) text(778,y+25,11,gold,ru?cp1251(u8"РЕШЕНИЕ"):"PRESET");
+        else if(active) text(787,y+25,12,cyan,ru?cp1251(u8"ВЫБРАТЬ"):"LOAD");
     }
     if(n){
         auto key=m.levels[m.choice()].substr(0,5);
-        text(946,185,13,cyan,"MISSION PREVIEW");
+        text(946,185,13,cyan,ru?cp1251(u8"ОБЗОР МИССИИ"):"MISSION PREVIEW");
         text(946,417,14,white,key);
         auto name=localized(key,"name");
         text(946,449,13,gold,name.substr(0,19));
         if(name.size()>19) text(946,473,13,gold,name.substr(19,19));
     }
     if(!n) text(262,248,16,0xa8c2d6,"EMPTY EPISODE");
-    text(248,562,14,cyan,"<  PREV");
-    text(484,562,13,0xa8c2d6,std::to_string(n)+" FILES    /    "+std::to_string(n?m.first()/8+1:0)+" OF "+std::to_string((n+7)/8));
-    text(818,562,14,cyan,"NEXT  >");
+    text(248,562,14,cyan,ru?cp1251(u8"<  НАЗАД"):"<  PREV");
+    text(484,562,13,0xa8c2d6,std::to_string(n)+(ru?cp1251(u8" ФАЙЛОВ   /   "):" FILES    /    ")+std::to_string(n?m.first()/8+1:0)+(ru?cp1251(u8" ИЗ "):" OF ")+std::to_string((n+7)/8));
+    text(818,562,14,cyan,ru?cp1251(u8"ДАЛЕЕ  >"):"NEXT  >");
     for(int i=0;i<3;++i){
         float x=246+i*220;
         quad(panels,x,588,216,46,i?0x203b52:cyan);
-        text(x+23,618,14,i?white:ink,i==0?"ESC   RESUME":i==1?"R   RESTART":"QUIT");
+        text(x+23,618,14,i?white:ink,ru?cp1251(i==0?u8"ESC   НАЗАД":i==1?u8"R   ЗАНОВО":u8"ВЫХОД"):(i==0?"ESC   RESUME":i==1?"R   RESTART":"QUIT"));
     }
     renderer.overlay(0,panels);
     if(n) picture(m.levels[m.choice()].substr(0,5)+".TGA",946,204,182,182);
@@ -210,8 +228,16 @@ void Hud::panel(const Panel& panel,const std::string& level,bool silent,bool eff
     quad(panels,66,316,350,2,0x254557);
     auto title=state==Screen::Headquarters?"HEADQUARTERS":state==Screen::Settings?"SETTINGS":
         state==Screen::Brief?"MISSION BRIEFING":state==Screen::Victory?"MISSION COMPLETE":"MISSION FAILED";
-    text(66,300,21,accent,title);
-    auto labels=panel.buttons(silent,effects);
+    bool ru=profile && profile->russian;
+    auto heading=ru?cp1251(state==Screen::Headquarters?u8"ШТАБ":state==Screen::Settings?u8"НАСТРОЙКИ":
+        state==Screen::Brief?u8"БРИФИНГ":state==Screen::Victory?u8"МИССИЯ ВЫПОЛНЕНА":u8"МИССИЯ ПРОВАЛЕНА"):title;
+    text(66,300,21,accent,heading);
+    auto labels=panel.buttons(silent,effects,ru,profile?profile->volume:75);
+    if(profile && home){
+        auto score=std::to_string(profile->stars.size());
+        text(66,343,14,cyan,(ru?cp1251(u8"ЗВЕЗДЫ   "):"STARS   ")+score+" / 51");
+        text(245,343,13,muted,ru?cp1251(silent?u8"M  МУЗЫКА ВЫКЛ":u8"M  МУЗЫКА ВКЛ"):(silent?"M  MUSIC OFF":"M  MUSIC ON"));
+    }
     for(int i=0;i<int(labels.size());++i){
         bool on=panel.selected==i;
         float y=365+66*i;
@@ -220,7 +246,7 @@ void Hud::panel(const Panel& panel,const std::string& level,bool silent,bool eff
         text(89,y+35,19,on?ink:white,labels[i]);
         text(374,y+35,18,on?ink:cyan,">");
     }
-    text(66,682,12,muted,"UP / DOWN    SELECT      ENTER    CONFIRM");
+    text(66,682,12,muted,ru?cp1251(u8"ВВЕРХ / ВНИЗ   ВЫБОР     ENTER   ПРИНЯТЬ"):"UP / DOWN    SELECT      ENTER    CONFIRM");
     if(!home){
         quad(panels,536,92,562,536,ink);
         quad(panels,536,92,562,4,cyan);

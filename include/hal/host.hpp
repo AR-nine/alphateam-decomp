@@ -1,8 +1,12 @@
 #pragma once
 #include "render.hpp"
 #include <memory>
+#include <string>
 namespace hal {
-struct Host: IWindow,IInput,IRenderer,IAudio { virtual void clearScene()=0; };
+struct Host: IWindow,IInput,IRenderer,IAudio { virtual void clearScene()=0;
+    virtual std::string profilePath() const=0;
+    virtual void volume(int)=0;
+ };
 class Storage: public IFileSystem {
 public:
     virtual ~Storage()=default;

@@ -1,5 +1,6 @@
 #pragma once
 #include "hal/hal.hpp"
+#include "profile.hpp"
 #include <string>
 #include <vector>
 namespace engine {
@@ -9,7 +10,7 @@ struct Panel {
     int selected=0;
     void show(Screen next){screen=next;selected=0;}
     int pick(const hal::Input& input,int count);
-    std::vector<std::string> buttons(bool muted,bool effects) const;
+    std::vector<std::string> buttons(bool muted,bool effects,bool russian=false,int volume=75) const;
 };
 struct Menu {
     enum class Action { None, Resume, Restart, Choose, Quit };

@@ -236,6 +236,18 @@ public:
         if(window) SDL_DestroyWindow(window);
         SDL_Quit();
     }
+    std::string profilePath() const override {
+        auto dir=SDL_GetPrefPath("alphateam-decomp","campaign");
+        if(!dir) return {};
+        std::string result(dir);
+        SDL_free(dir);
+        return result+"profile.dat";
+    }
+    void volume(int percent) override {
+        if(!sound) return;
+        Mix_Volume(-1,128*percent/100);
+        Mix_Volume(0,32*percent/100);
+    }
     void title(const char* text) override { SDL_SetWindowTitle(window,text); }
     void clearScene() override {if(sound) Mix_HaltChannel(-1);gl->clear();}
     Input poll() override {

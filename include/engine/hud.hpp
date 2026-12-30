@@ -16,6 +16,7 @@ class Hud {
     std::vector<Vertex> panels,letters;
     void text(float,float,float,unsigned,const std::string&);
 public:
+    const Profile* profile=nullptr;
     Hud(Resources,hal::IRenderer&);
     void panel(const Panel&,const std::string&,bool,bool,const std::vector<Instance>&);
     void wires(const Mission&,const Toolbox&,const std::vector<Instance>&,const Matrix&);

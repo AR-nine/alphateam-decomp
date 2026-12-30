@@ -27,6 +27,9 @@ int main(){
     check(panel.pick(input,4)==1);
     panel.show(Screen::Settings);
     check(panel.buttons(true,true)!=panel.buttons(false,true) && !panel.selected);
+    check(panel.buttons(false,true,true).size()==4);
+    check(panel.buttons(false,true,true)!=panel.buttons(false,true,false));
+    check(panel.buttons(false,true,false,20)!=panel.buttons(false,true,false,80));
     for(auto state:{Screen::Victory,Screen::Failure,Screen::Brief}){
         panel.show(state);
         check(panel.buttons(false,true).size()==3);

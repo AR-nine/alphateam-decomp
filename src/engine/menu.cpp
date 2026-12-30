@@ -11,10 +11,23 @@ int Panel::pick(const hal::Input& in,int count){
     }
     return in.activate?selected:-1;
 }
-std::vector<std::string> Panel::buttons(bool muted,bool effects) const {
+std::vector<std::string> Panel::buttons(bool muted,bool effects,bool russian,int volume) const {
+    auto value=std::to_string(volume)+"%"+(muted?" [M]":"");
+    if(russian){
+        auto ru=cp1251;
+        switch(screen){
+        case Screen::Headquarters:return {ru(u8"НОВАЯ ИГРА"),ru(u8"ВЫБОР МИССИИ"),ru(u8"НАСТРОЙКИ"),ru(u8"ВЫХОД")};
+        case Screen::Settings:return {ru(u8"ГРОМКОСТЬ   ")+value,ru(effects?u8"ЭФФЕКТЫ   ВКЛ":u8"ЭФФЕКТЫ   ВЫКЛ"),ru(u8"ЯЗЫК   RU"),ru(u8"НАЗАД")};
+        case Screen::Brief:return {ru(u8"НАЧАТЬ МИССИЮ"),ru(u8"СПИСОК МИССИЙ"),ru(u8"В ШТАБ")};
+        case Screen::Victory:return {ru(u8"СЛЕДУЮЩАЯ МИССИЯ"),ru(u8"ПОВТОРИТЬ"),ru(u8"В ШТАБ")};
+        case Screen::Failure:return {ru(u8"ПОВТОРИТЬ"),ru(u8"ИЗМЕНИТЬ ПЛАН"),ru(u8"В ШТАБ")};
+        default:return {};
+        }
+    }
+
     switch(screen){
     case Screen::Headquarters:return {"NEW GAME","SELECT MISSION","SETTINGS","EXIT"};
-    case Screen::Settings:return {muted?"MUSIC    OFF":"MUSIC    ON",effects?"EFFECTS    HIGH":"EFFECTS    LOW","BACK"};
+    case Screen::Settings:return {"VOLUME    "+value,effects?"EFFECTS    HIGH":"EFFECTS    LOW","LANGUAGE    EN","BACK"};
     case Screen::Brief:return {"START MISSION","MISSION LIST","HEADQUARTERS"};
     case Screen::Victory:return {"NEXT MISSION","REPLAY","HEADQUARTERS"};
     case Screen::Failure:return {"RETRY","EDIT PLAN","HEADQUARTERS"};

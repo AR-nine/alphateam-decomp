@@ -1,6 +1,7 @@
 #include "engine/hud.hpp"
 #include "engine/effects.hpp"
 #include "hal/video.hpp"
+#include "hal/save.hpp"
 #include <chrono>
 #include <algorithm>
 #include <cstdio>
@@ -59,7 +60,10 @@ int main(int argc,char** argv) try {
     auto it=std::find(levels.begin(),levels.end(),requested);
     if(it==levels.end()) throw std::runtime_error("Unknown puzzle "+requested);
     int current=int(it-levels.begin()),total=int(levels.size());
-    bool muted=false,debug=false,enhanced=true;
+    engine::Profile profile;
+    bool& muted=profile.mute;
+    bool& enhanced=profile.effects;
+    bool debug=false;
     int visited=0,failures=0;
     // Keep this backing buffer alive longer than SDL_mixer's cached chunks.
     std::vector<uint8_t> footfall;
@@ -70,6 +74,19 @@ int main(int argc,char** argv) try {
     if(smoke || tour) throw std::runtime_error("Rebuild with DESKTOP=ON");
     headless=true;
 #endif
+    fs::path savePath;
+    if(host && !preview && !tour && !smoke && !showcase){
+        savePath=fs::u8path(host->profilePath());
+        std::string bytes;
+        if(savePath.empty() || !hal::readProfile(savePath,bytes) || (!bytes.empty() && !profile.decode(bytes))){
+            std::fprintf(stderr,"Cannot load profile. Leaving existing file untouched.\n");
+            savePath.clear();
+        }
+        host->volume(profile.volume);
+    }
+    auto persist=[&](){
+        if(!savePath.empty() && !hal::writeProfile(savePath,profile.encode())) std::fprintf(stderr,"Cannot save profile\n");
+    };
 #ifdef DESKTOP
     if(host && (preview || (home && !showcase))){
         auto before=std::chrono::steady_clock::now();
@@ -165,6 +182,7 @@ int main(int argc,char** argv) try {
         engine::Toolbox toolbox(*mission,objects,scene);
         std::unique_ptr<engine::Hud> hud;
         if(host) hud=std::make_unique<engine::Hud>(resources,*host);
+        if(hud) hud->profile=&profile;
         int page=0;
         std::array<hal::Bytes,unsigned(engine::Cue::Count)> samples{};
         std::array<std::string,unsigned(engine::Cue::Count)> sampleNames{};
@@ -283,7 +301,7 @@ int main(int argc,char** argv) try {
                 auto input=host->poll();
                 if(input.quit) return automatic || tour?2:0;
                 if(input.debug) debug=!debug;
-                if(input.mute) muted=!muted;
+                if(input.mute){muted=!muted;persist();}
                 if(!automatic && !tour && !menu.open && panel.screen==Screen::Game &&
                    (mission->state()==engine::Phase::Complete || mission->state()==engine::Phase::Blocked)){
                     panel.show(mission->state()==engine::Phase::Complete?Screen::Victory:Screen::Failure);
@@ -294,7 +312,7 @@ int main(int argc,char** argv) try {
                         page=input.page;panel.show(Screen::Brief);break;
                     }
                     auto state=panel.screen;
-                    auto pick=panel.pick(input,int(panel.buttons(muted,enhanced).size()));
+                    auto pick=panel.pick(input,int(panel.buttons(muted,enhanced,profile.russian,profile.volume).size()));
                     if(state==Screen::Headquarters){
                         if(pick==0){selectLevel("M0010.PUZ",Screen::Brief);break;}
                         if(pick==1) input.menu=true;
@@ -302,17 +320,20 @@ int main(int argc,char** argv) try {
                         if(pick==2) panel.show(Screen::Settings);
                         if(pick==3) return 0;
                     }else if(state==Screen::Settings){
-                        if(pick==0) muted=!muted;
-                        if(pick==1) enhanced=!enhanced;
-                        if(input.menu || pick==2) panel.show(Screen::Headquarters);
+                        if(pick==0 || (panel.selected==0 && input.horizontal)){
+                            profile.volume=(profile.volume+(input.horizontal<0?100:5))%105;
+                            host->volume(profile.volume);
+                            persist();
+                        }
+                        if(pick==1){enhanced=!enhanced;persist();}
+                        if(pick==2){profile.russian=!profile.russian;persist();}
+                        if(input.menu || pick==3) panel.show(Screen::Headquarters);
                         input.menu=false;
                     }else{
                         if(pick==2){selectLevel("MM.PUZ",Screen::Headquarters);break;}
                         if(state==Screen::Victory && pick==0){
-                            int next=current;
-                            do {next=(next+1)%total;}
-                            while(next!=current && (levels[next].size()!=9 || levels[next][0]!='M'));
-                            selectLevel(levels[next],Screen::Brief);break;
+                            auto next=engine::successor(levels,levelName);
+                            selectLevel(next,next=="MM.PUZ"?Screen::Headquarters:Screen::Brief);break;
                         }
                         if(state==Screen::Brief && pick==1) input.menu=true;
                         else if(input.reset || pick==0 || pick==1){
@@ -381,7 +402,10 @@ int main(int argc,char** argv) try {
                 cy+=input.dy*.02f;
             }
             {
+                const auto before=mission->state();
                 mission->tick();
+                if(!savePath.empty() && before==engine::Phase::Running &&
+                   mission->state()==engine::Phase::Complete && profile.award(levelName)) persist();
                 for(unsigned i=0;i<samples.size();++i){
                     auto cue=engine::Cue(i);
                     if(!mission->consume(cue) && !(rejected && cue==engine::Cue::Invalid)) continue;
