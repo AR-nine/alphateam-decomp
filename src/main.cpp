@@ -1,5 +1,6 @@
 #include "engine/orbit.hpp"
 #include "engine/gamepad.hpp"
+#include "engine/hq.hpp"
 #include "engine/hud.hpp"
 #include "engine/effects.hpp"
 #include "hal/video.hpp"
@@ -230,6 +231,7 @@ int main(int argc,char** argv) try {
         }
         using Clock=std::chrono::steady_clock;
         auto start=Clock::now();
+        engine::Headquarters hq(resources.get("Etc.pac",levelName));
         engine::Gamepad gamepad;
         engine::Orbit orbit(world,objects);
         engine::Menu menu(levels);
@@ -242,10 +244,8 @@ int main(int argc,char** argv) try {
             if(enhanced) fx.update(*mission,toolbox,objects,scene);
             host->environment(enhanced?fx.air:hal::Atmosphere{});
             if(levels[current]=="MM.PUZ"){
-                // HQ camera in Z-up coordinates. Forward is local +Y.
-                auto eye=engine::multiply(engine::pose(0,0,0,1.19f,-.0495253f,-.0220175f,-.99853f),
-                                          engine::pose(-165.f,199.f,-72.f));
-                view=engine::multiply({.72f,0,0,0, .07f,0,1.001f,1, 0,1.152f,0,0, 0,0,-4,0},eye);
+                view=hq.view();
+                scene.hover=panel.screen==Screen::Headquarters && !menu.open?panel.selected:-1;
             }
             host->begin(view);
             for(unsigned i=0;i<world.count;++i){
@@ -259,7 +259,7 @@ int main(int argc,char** argv) try {
                     playback=local<330?engine::Playback{engine::Motion::Idle,local}:
                                        engine::Playback{engine::Motion::Fidget,local-330};
                 }
-                if(obj.visible) scene.draw(obj.kind,obj.matrix(),selected?1.f:world.actors[i].active?.7f:0,playback);
+                if(obj.visible) scene.draw(obj.kind,obj.matrix(),selected || (scene.hover==0 && obj.kind=="T0011") || (scene.hover==1 && obj.kind=="T0001")?1.f:world.actors[i].active?.7f:0,playback);
             }
             if(enhanced) host->effects(fx.triangles);
             if(panel.screen==Screen::Game && !menu.open) hud->marker(toolbox,view,mission->state()==engine::Phase::Planning);
@@ -350,7 +350,21 @@ int main(int argc,char** argv) try {
                     if(input.usingPad && input.menu && state!=Screen::Settings && state!=Screen::Headquarters){
                         selectLevel("MM.PUZ",Screen::Headquarters);break;
                     }
-                    auto pick=panel.pick(input,int(panel.buttons(muted,enhanced,profile.russian,profile.volume).size()));
+                    int pick=-1;
+                    if(state==Screen::Headquarters){
+                        if(input.horizontal || input.zoom)
+                            hq.offset=std::clamp(hq.offset+.18f*(input.horizontal+input.zoom),-.54f,.54f);
+                        if(input.vertical || input.cycle) panel.selected=(panel.selected+4+input.vertical+input.cycle)%4;
+                        if(!input.usingPad && (input.click || input.x!=hud->cursorX || input.y!=hud->cursorY)){
+                            hud->cursorX=input.x;hud->cursorY=input.y;
+                            float x=(1+input.x)*576,y=(1-input.y)*360;
+                            int target=y>=630 && y<706 && x>=96 && x<1056?int((x-96)/240):
+                                hq.pick(scene,objects,input.x,input.y);
+                            if(target>=0) panel.selected=target;
+                            if(input.click) pick=target;
+                        }
+                        if(input.activate) pick=panel.selected;
+                    }else pick=panel.pick(input,int(panel.buttons(muted,enhanced,profile.russian,profile.volume).size()));
                     if(state==Screen::Headquarters){
                         if(pick==0){selectLevel("M0010.PUZ",Screen::Brief);break;}
                         if(pick==1) input.menu=true;

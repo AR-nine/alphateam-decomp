@@ -285,10 +285,12 @@ struct Graph {
         }
         Matrix m=pose();
         Surface s;
+        bool monitor=false;
         size_t a=0;
         for(auto it=chain.rbegin();it!=chain.rend();++it){
             auto j=(*it)->start;
             auto label=r.str(j+8,r.u(j+4));
+            monitor|=label=="nonsolid_screen";
             if(label=="stars" || label.rfind("LOD_",0)==0) return;
             auto origin=j+13+r.u(j+4);
             m=multiply(m,local(origin));
@@ -323,7 +325,13 @@ struct Graph {
         bool baseUV=validUV(0),lightUV=validUV(1);
         if(!baseUV) s.base.clear();
         if(!lightUV) s.light.clear();
-        auto& out=model.batches[{s.base,s.light}].vertices;
+        if(monitor && s.base.empty()) s.base="@screen";
+        auto& batch=model.batches[{s.base,s.light}];
+        if(monitor) batch.action=1;
+        if(s.base=="COMPUTER_PANEL_1.TGA") batch.action=0;
+        if(s.base=="COMPUTER_PANEL_2.TGA") batch.action=2;
+        if(s.base=="COMPUTER_PANEL_3.TGA") batch.action=3;
+        auto& out=batch.vertices;
         std::vector<Vertex> vertices(v);
         for(unsigned i=0;i<v;++i){
             auto transform=[&](size_t offset,int row,bool point){
@@ -369,7 +377,7 @@ Model parseModel(Bytes b){
     return model;
 }
 unsigned Scene::loadTexture(const std::string& name){
-    if(name.empty()) return 0;
+    if(name.empty() || name=="@screen") return 0;
     auto known=textures.find(name);
     if(known!=textures.end()) return known->second;
     for(auto archive:{"Map.pac","LMap.pac","Etc.pac"}){
@@ -410,7 +418,7 @@ void Scene::draw(const std::string& name,const Matrix& model,float glow,Playback
             (tex=="CLOUDS2.TGA" || tex=="WINDOW.TGA")?3:0;
         if(mode) renderer->surface(mode);
         auto& b=entry.second;
-        renderer->draw(b.mesh,b.base,b.light,model,glow);
+        renderer->draw(b.mesh,b.base,b.light,model,hover>=0 && b.action==hover?1.f:glow);
         if(mode) renderer->surface(0);
     }
 }
