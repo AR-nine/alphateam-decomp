@@ -1,4 +1,4 @@
-#include "engine/mission.hpp"
+#include "engine/toolbox.hpp"
 #include "hal/host.hpp"
 #include <chrono>
 #include <algorithm>
@@ -106,6 +106,7 @@ int main(int argc,char** argv) try {
             }
             continue;
         }
+        engine::Toolbox toolbox(*mission,objects,scene);
         int page=0;
         std::array<hal::Bytes,unsigned(engine::Cue::Count)> samples{};
         {
@@ -140,24 +141,7 @@ int main(int argc,char** argv) try {
                 if(input.page && !automatic){page=input.page;break;}
                 {
                     if(input.reset) mission->reset();
-                    if(input.click){
-                        auto view=engine::camera(cx,cy,zoom);
-                        float best=1e6f;
-                        unsigned pick=world.count;
-                        for(unsigned i=0;i<world.count;++i){
-                            if(!mission->editable(i)) continue;
-                            const auto& o=objects[i];
-                            float z=o.z+(i==mission->panelIndex()?20:4);
-                            float dx=(view[0]*o.x+view[4]*o.y+view[8]*z+cx-input.x)*1.6f;
-                            float dy=view[1]*o.x+view[5]*o.y+view[9]*z+cy-input.y;
-                            float radius=.069f*zoom;
-                            if(dx*dx+dy*dy<best && dx*dx+dy*dy<radius*radius){
-                                best=dx*dx+dy*dy;
-                                pick=i;
-                            }
-                        }
-                        if(pick<world.count) mission->select(pick);
-                    }
+                    toolbox.handle(input,engine::camera(cx,cy,zoom));
                     if(input.activate){
                         if(mission->state()==engine::Phase::Planning) mission->run();
                         else mission->reset();

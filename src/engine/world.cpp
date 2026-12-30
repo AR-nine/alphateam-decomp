@@ -80,7 +80,7 @@ bool World::parse(Bytes puz){
 bool World::signal(const char* tag){
     bool hit=false;
     for(uint32_t i=0;i<count;++i)
-        if(actors[i].tag && equal(actors[i].tag,tag)) hit=actors[i].pending=true;
+        if(!actors[i].stored && actors[i].tag && equal(actors[i].tag,tag)) hit=actors[i].pending=true;
     return hit;
 }
 static bool match(Bytes a,Bytes b){
@@ -95,16 +95,17 @@ void World::tick(){
     ++ticks;
     for(uint32_t i=0;i<count;++i){
         Actor& a=actors[i];
+        if(a.stored) continue;
         if(a.active) ++a.age;
         if(a.on && !a.active) a.pending=true;
         if(a.pending){ a.active=true; a.pending=false; solved|=a.goal; }
     }
     for(uint32_t i=0;i<count;++i){
         Actor& a=actors[i];
-        if(!a.active || a.age) continue;
+        if(a.stored || !a.active || a.age) continue;
         for(uint32_t j=0;j<count;++j){
             Actor& b=actors[j];
-            if(b.active) continue;
+            if(b.stored || b.active) continue;
             if(match(a.target,b.tag) && ++b.received>=(b.goal?b.required:1)) b.pending=true;
             if(match(a.name,b.driver) || (!b.driver && match(a.name,b.ends[1]))) b.pending=true;
             for(auto end:a.ends) if(match(end,b.name) && !match(b.name,a.driver)) b.pending=true;

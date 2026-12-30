@@ -1,4 +1,4 @@
-#include "engine/mission.hpp"
+#include "engine/toolbox.hpp"
 #include "hal/host.hpp"
 #include <cstdio>
 #include <string>
@@ -57,6 +57,16 @@ int main(int argc,char** argv){
         if(objects[i].kind=="U0179" && (lower==world.count || objects[i].y<objects[lower].y)) lower=i;
     }
     CHECK(agent<world.count && lower<world.count);
+    CHECK(m.inventory().size()==2 && !m.store(agent));
+    auto original=objects[lower];
+    CHECK(m.store(lower) && !objects[lower].visible && !m.store(lower));
+    CHECK(!m.place(lower,objects[agent].x,objects[agent].y,objects[agent].z));
+    CHECK(m.place(lower,original.x+80,original.y,original.z));
+    m.run();
+    CHECK(!m.store(lower));
+    m.reset();
+    CHECK(objects[lower].x==original.x+80);
+    CHECK(m.place(lower,original.x,original.y,original.z));
     using engine::Phase;
     using engine::Cue;
     CHECK(m.state()==Phase::Planning && !m.open());
@@ -88,5 +98,24 @@ int main(int argc,char** argv){
     CHECK(m.state()==Phase::Complete && world.solved && m.open());
     CHECK(objects[agent].y==objects[m.doorIndex()].y);
     std::printf("button=%d door=%d complete=%d\n",button,door,arrived);
+    if(disk){
+        auto puzzle=std::make_unique<engine::World>();
+        CHECK(puzzle->parse(hal::member(disk->read("Etc.pac"),"M1020.PUZ")));
+        std::vector<engine::Instance> list;
+        for(unsigned i=0;i<puzzle->count;++i) list.emplace_back(puzzle->actors[i]);
+        engine::Scene scene({*disk},nullptr);
+        scene.load("E1020");
+        engine::Mission plan(*puzzle,list);
+        engine::Toolbox box(plan,list,scene);
+        auto view=engine::camera(0,0,1);
+        auto id=plan.inventory().at(0);
+        CHECK(plan.store(id));
+        hal::Input input{};
+        input.slot=1;input.click=true;
+        input.x=-500*view[0]-90*view[4];
+        input.y=-500*view[1]-90*view[5]+108*view[9];
+        box.handle(input,view);
+        CHECK(!box.invalid && list[id].visible && list[id].x==-500 && list[id].y==-90);
+    }
     return 0;
 }

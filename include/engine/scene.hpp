@@ -40,6 +40,10 @@ public:
     Scene(Resources resources,hal::IRenderer* r):assets(resources),renderer(r){}
     void load(const std::string&);
     void draw(const std::string&,const Matrix&,float glow=0,Playback playback={});
+    const Model* model(const std::string& name) const {
+        auto it=models.find(name);
+        return it==models.end()?nullptr:&it->second;
+    }
     size_t textureCount() const {return textures.size();}
 };
 }

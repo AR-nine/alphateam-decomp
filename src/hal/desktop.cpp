@@ -203,26 +203,43 @@ public:
     void clearScene() override {gl->clear();}
     Input poll() override {
         Input result{};
+        bool mouse=false;
         SDL_Event event{};
         while(SDL_PollEvent(&event)){
             if(event.type==SDL_MOUSEWHEEL) result.zoom+=event.wheel.y;
             if(event.type==SDL_QUIT) result.quit=true;
             if(event.type==SDL_KEYDOWN && !event.key.repeat){
+                auto key=event.key.keysym.sym;
+                if(key>=SDLK_1 && key<=SDLK_9) result.slot=key-SDLK_0;
+                if(key==SDLK_TAB) result.cycle=event.key.keysym.mod & KMOD_SHIFT?-1:1;
+                if(key==SDLK_q) result.rotate=true;
+                if(key==SDLK_e) result.put=true;
+                if(key==SDLK_DELETE || key==SDLK_BACKSPACE) result.remove=true;
+                if(key==SDLK_c) result.cancel=true;
                 if(event.key.keysym.sym==SDLK_PAGEUP) result.page=-1;
                 if(event.key.keysym.sym==SDLK_PAGEDOWN) result.page=1;
                 if(event.key.keysym.sym==SDLK_ESCAPE) result.quit=true;
                 if(event.key.keysym.sym==SDLK_SPACE || event.key.keysym.sym==SDLK_RETURN) result.activate=true;
                 if(event.key.keysym.sym==SDLK_r) result.reset=true;
             }
-            if(event.type==SDL_MOUSEBUTTONDOWN && event.button.button==SDL_BUTTON_LEFT){
+            if(event.type==SDL_MOUSEBUTTONDOWN){
                 int w,h;
                 SDL_GetWindowSize(window,&w,&h);
-                result.click=true;
+                mouse=true;
+                result.click=event.button.button==SDL_BUTTON_LEFT;
+                result.remove=event.button.button==SDL_BUTTON_RIGHT;
+                result.rotate=event.button.button==SDL_BUTTON_MIDDLE;
                 result.x=2.f*event.button.x/w-1;
                 result.y=1-2.f*event.button.y/h;
             }
             if(event.type==SDL_CONTROLLERBUTTONDOWN && event.cbutton.button==SDL_CONTROLLER_BUTTON_A)
                 result.activate=true;
+        }
+        if(!mouse && (result.put || result.remove || result.rotate)){
+            int x,y,w,h;
+            SDL_GetMouseState(&x,&y);
+            SDL_GetWindowSize(window,&w,&h);
+            result.x=2.f*x/w-1;result.y=1-2.f*y/h;
         }
         auto k=SDL_GetKeyboardState(nullptr);
         result.dx=k[SDL_SCANCODE_LEFT]-k[SDL_SCANCODE_RIGHT];

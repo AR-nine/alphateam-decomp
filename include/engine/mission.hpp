@@ -16,6 +16,7 @@ class Mission {
     World& world;
     std::vector<Instance>& objects;
     std::vector<Instance> layout;
+    std::vector<unsigned> tools;
     std::vector<Walker> walkers;
     std::vector<std::array<unsigned,4>> edges;
     unsigned events=0;
@@ -32,6 +33,10 @@ public:
     unsigned doorIndex() const;
     bool open() const;
     bool editable(unsigned) const;
+    const std::vector<unsigned>& inventory() const {return tools;}
+    bool available(unsigned i) const;
+    bool store(unsigned i);
+    bool place(unsigned i,float x,float y,float z);
     bool consume(Cue);
     void select(unsigned);
     void apply(const World&);

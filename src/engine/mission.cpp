@@ -29,6 +29,8 @@ const char* soundName(Cue c){
 }
 Mission::Mission(World& w,std::vector<Instance>& list):world(w),objects(list),layout(list){
     if(list.size()!=w.count) throw std::runtime_error("Actor count mismatch");
+    for(unsigned i=0;i<w.count;++i)
+        if(!w.actors[i].locked && list[i].visible && list[i].kind[0]=='U') tools.push_back(i);
 }
 unsigned Mission::panelIndex() const {
     for(unsigned i=0;i<world.count;++i) if(layout[i].kind=="OG0004") return i;
@@ -49,10 +51,35 @@ bool Mission::consume(Cue cue){
     events&=~mask;
     return hit;
 }
+bool Mission::available(unsigned i) const {
+    return std::find(tools.begin(),tools.end(),i)!=tools.end();
+}
+bool Mission::store(unsigned i){
+    if(phase!=Phase::Planning || !available(i) || !layout[i].visible) return false;
+    layout[i].visible=false;
+    world.actors[i].stored=true;
+    reset();
+    emit(Cue::Click);
+    return true;
+}
+bool Mission::place(unsigned i,float x,float y,float z){
+    if(phase!=Phase::Planning || !available(i) || !std::isfinite(x+y+z)) return false;
+    for(unsigned j=0;j<world.count;++j){
+        const auto& other=layout[j];
+        if(i==j || !other.visible || other.kind[0]=='E' || other.kind.rfind("CU",0)==0) continue;
+        if(std::abs(other.z-z)<32 && std::hypot(other.x-x,other.y-y)<38) return false;
+    }
+    auto& item=layout[i];
+    item.x=x;item.y=y;item.z=z;item.visible=true;
+    world.actors[i].stored=false;
+    reset();
+    emit(Cue::Click);
+    return true;
+}
 bool Mission::editable(unsigned i) const {
     if(i>=world.count) return false;
     auto& k=layout[i].kind;
-    return k=="OG0004" || (!world.actors[i].locked && (arrow(k) || mirror(k) || emitter(k)));
+    return k=="OG0004" || available(i);
 }
 void Mission::select(unsigned i){
     if(phase!=Phase::Planning || !editable(i)) return;
@@ -116,6 +143,7 @@ void Mission::laser(unsigned i){
         float best=1e8f;
         for(unsigned j=0;j<world.count;++j){
             auto& b=layout[j];
+            if(!b.visible) continue;
             if(!mirror(b.kind) && b.kind!="OG0018B" && b.kind!="U0166") continue;
             float t=along(layout[i],b,d,32);
             if(t>1 && t<best && std::abs(b.z-layout[i].z)<80){hit=j;best=t;}
