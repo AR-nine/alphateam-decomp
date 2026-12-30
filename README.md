@@ -28,7 +28,7 @@ SDL uses the mapped controller path when available. For unmapped devices set `AL
 
 ## Iteration 9
 
-Drag with the middle or right button to pan. A short click rotates or stores a gadget respectively. Hold Alt and drag with the left button to orbit. Scroll to zoom at the pointer. WASD or arrows pan with inertia. Tap Q/E or comma/period for 45 degrees, hold to keep turning. F or Home restores the overview or follows an agent during a run. Tab cycles agents during simulation.
+Drag with the middle button to pan. A short click rotates or stores a gadget respectively. Drag with the right button or Alt + left button to orbit. Scroll to zoom at the pointer. WASD or arrows pan with inertia. Hold Q/E or comma/period to rotate continuously. F or Home restores the overview or follows an agent during a run. Tab cycles agents during simulation.
 
 The top bar controls simulation, reset, agent focus, camera and menu. In planning, click Link and select ports in order. Use Flip on a selected device or Cancel to leave linking. Green marks a valid drop, red an occupied spot and yellow an interactive object. The mission browser has episode totals, training (5), wheel scrolling and a clickable scroll track. See [iteration 9](ITERATION_9_REPORT.md).
 

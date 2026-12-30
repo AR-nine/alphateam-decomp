@@ -95,6 +95,28 @@ int main(){
     CHECK(cam.tracking && cam.agent==1);
     cam.step(key,items,true);
     CHECK(cam.agent==0);
+    Orbit roomCam(w,items,{{0,0,108,1,0,0,1,600,400}});
+    CHECK(roomCam.bounded && roomCam.ceiling>108 && roomCam.ceiling<396);
+    auto cut=roomCam.cutaway();
+    CHECK(cut[0]>0 && cut[1]<0 && cut[3]>108 && cut[3]<cut[2]);
+    key={};key.held=1;
+    for(int n=0;n<210;++n){
+        float before=roomCam.yaw;
+        roomCam.step(key,items,false);
+        float delta=std::remainder(roomCam.yaw-before,6.2831853f);
+        CHECK(delta>0 && delta<.036f);
+    }
+    key={};key.usingPad=true;key.pad.rx=-1;key.pad.ry=1;
+    Gamepad{}.update(key,false,false,false,false);
+    CHECK(key.orbit<0 && key.tilt>0);
+    key={};key.panX=.03f;key.panY=.02f;
+    for(int n=0;n<250;++n){
+        roomCam.step(key,items,false);
+        auto v=roomCam.view();
+        float det=v[0]*v[5]-v[1]*v[4],offset=v[13]+108*v[9];
+        CHECK(std::abs((v[4]*offset-v[5]*v[12])/det)<600.01f);
+        CHECK(std::abs((v[1]*v[12]-v[0]*offset)/det)<400.01f);
+    }
     Rect region{20,40,30,50};
     CHECK(region.has(20,40) && !region.has(50,40) && !region.has(20,90));
 

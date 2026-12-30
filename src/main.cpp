@@ -251,7 +251,7 @@ int main(int argc,char** argv) try {
         engine::Gamepad gamepad;
         engine::Settings settings;
         engine::Remap remap;
-        engine::Orbit orbit(world,objects);
+        engine::Orbit orbit(world,objects,toolbox.platforms());
         engine::Menu menu(levels);
         if(hud) menu.layout=&hud->layout;
         std::string lastTitle,lastMusic;
@@ -283,7 +283,10 @@ int main(int argc,char** argv) try {
                     playback=local<330?engine::Playback{engine::Motion::Idle,local}:
                                        engine::Playback{engine::Motion::Fidget,local-330};
                 }
+                bool clip=obj.visible && obj.kind[0]=='E' && orbit.bounded && levels[current]!="MM.PUZ";
+                if(clip) host->clipEnvironment(orbit.cutaway());
                 if(obj.visible) scene.draw(obj.kind,obj.matrix(),selected || (scene.hover==0 && obj.kind=="T0011") || (scene.hover==1 && obj.kind=="T0001")?1.f:world.actors[i].active?.7f:0,playback);
+                if(clip) host->clipEnvironment({});
             }
             if(enhanced) host->effects(fx.triangles);
             host->scaleOverlay(false);
@@ -599,7 +602,21 @@ int main(int argc,char** argv) try {
                     std::printf("world coverage %s = %.4f, camera %.4f %.4f %.4f\n",
                                 levelName,fraction,v[0],v[12],v[13]);
                     host->capture((std::string(levelName)+(padPreview?"-pad.bmp":".bmp")).c_str());
-                    return fraction>.05f?0:3;
+                    if(fraction<=.05f) return 3;
+                    if(!padPreview){
+                        hal::Input turn{};
+                        turn.held=1;
+                        for(int tick=0;tick<45;++tick) orbit.step(turn,objects,false);
+                        for(int tick=0;tick<60;++tick) orbit.step({},objects,false);
+                        auto rotated=orbit.view();
+                        float dot=v[0]*rotated[0]+v[4]*rotated[4];
+                        if(std::abs(dot)>.02f*std::hypot(v[0],v[4])*std::hypot(rotated[0],rotated[4])) return 3;
+                        drawScene();
+                        center=.5f*(1+rotated[14]);
+                        host->capture((std::string(levelName)+"-yaw.bmp").c_str());
+                        if(host->depthCoverage(center-.04f,center+.04f)<=.05f) return 3;
+                    }
+                    return 0;
                 }
                 if(tour && !visited && world.ticks==2) host->capture("planning.bmp");
                 if(smoke && world.ticks==1) host->capture("frame.bmp");

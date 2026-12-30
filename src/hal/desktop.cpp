@@ -31,7 +31,7 @@ struct GL {
     std::vector<U> textures;
     U program=0,white=0;
     int camera,model,glow,ui,haze,points,material,clockTime;
-    int stream=-1;
+    int room,stream=-1;
     decltype(proc<void,U>("")) bindArray=proc<void,U>("glBindVertexArray");
     PFNGLUNIFORMMATRIX4FVPROC matrix=proc<void,int,int,unsigned char,const float*>("glUniformMatrix4fv");
     PFNGLUNIFORM1FPROC scalar=proc<void,int,float>("glUniform1f");
@@ -81,12 +81,19 @@ uniform float glow,seconds;
 uniform int surface;
 uniform vec4 fog,lights[8];
 uniform float distanceScale;
+uniform vec4 room;
+uniform mat4 camera;
 in vec3 pos;
 uniform int hud;
 in vec2 uv,lm;
 in vec4 shade;
 out vec4 color;
 void main(){
+    if(hud==0 && room.z>room.w && pos.z>room.w && surface!=4){
+        vec2 depth=vec2(camera[0].z,camera[1].z)*8192.;
+        vec2 front=(room.xy-pos.xy)*depth;
+        if(pos.z>room.z || max(front.x,front.y)>0.5) discard;
+    }
     vec2 st=uv;
     if(hud==0 && surface>0 && surface<3)
         st+=vec2(seconds*0.022,0.012*sin(uv.x*12.0+seconds*1.8));
@@ -117,6 +124,7 @@ void main(){
         proc<void,U>("glUseProgram")(program);
         auto location=proc<int,U,const char*>("glGetUniformLocation");
         auto sampler=proc<void,int,int>("glUniform1i");
+        room=location(program,"room");
         haze=location(program,"fog");
         points=location(program,"lights[0]");
         material=location(program,"surface");
@@ -352,7 +360,7 @@ public:
                 int dx=event.motion.x-startX,dy=event.motion.y-startY;
                 if(moved || dx*dx+dy*dy>=25){
                     moved=true;startX=event.motion.x;startY=event.motion.y;
-                    if(drag==SDL_BUTTON_LEFT){result.orbit+=5.f*dx/w;result.tilt+=2.f*dy/h;}
+                    if(drag==SDL_BUTTON_LEFT || drag==SDL_BUTTON_RIGHT){result.orbit+=5.f*dx/w;result.tilt+=2.f*dy/h;}
                     else {result.panX+=2.f*dx/w;result.panY-=2.f*dy/h;}
                 }
             }
@@ -446,6 +454,9 @@ public:
         send(gl->haze,1,a.fog.data());
         send(gl->points,8,a.lights.data());
         gl->scalar(gl->clockTime,a.time);
+    }
+    void clipEnvironment(const std::array<float,4>& box) override {
+        proc<void,int,int,const float*>("glUniform4fv")(gl->room,1,box.data());
     }
     void surface(int type) override {
         proc<void,int,int>("glUniform1i")(gl->material,type);
