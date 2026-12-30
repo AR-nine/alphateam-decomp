@@ -250,9 +250,14 @@ public:
     }
     void title(const char* text) override { SDL_SetWindowTitle(window,text); }
     void clearScene() override {if(sound) Mix_HaltChannel(-1);gl->clear();}
+    int drag=0,startX=0,startY=0;
+    bool moved=false;
     Input poll() override {
         Input result{};
         bool mouse=false;
+        int w,h;
+        SDL_GetWindowSize(window,&w,&h);
+        w=std::max(1,w);h=std::max(1,h);
         SDL_Event event{};
         while(SDL_PollEvent(&event)){
             if(event.type==SDL_MOUSEWHEEL) result.zoom+=event.wheel.y;
@@ -264,8 +269,11 @@ public:
                 if(key==SDLK_F3) result.debug=true;
                 if(key==SDLK_l) result.link=true;
                 if(key==SDLK_p) result.reverse=true;
-                if(key==SDLK_q) result.rotate=true;
-                if(key==SDLK_e) result.put=true;
+                if(key==SDLK_q || key==SDLK_COMMA) result.turn=-1;
+                if(key==SDLK_e || key==SDLK_PERIOD) result.turn=1;
+                if(key==SDLK_HOME || key==SDLK_f) result.home=true;
+                if(key==SDLK_t) result.rotate=true;
+                if(key==SDLK_g) result.put=true;
                 if(key==SDLK_DELETE || key==SDLK_BACKSPACE) result.remove=true;
                 if(key==SDLK_c) result.cancel=true;
                 if(event.key.keysym.sym==SDLK_PAGEUP) result.page=-1;
@@ -279,27 +287,45 @@ public:
                 if(event.key.keysym.sym==SDLK_r) result.reset=true;
             }
             if(event.type==SDL_MOUSEBUTTONDOWN){
-                int w,h;
-                SDL_GetWindowSize(window,&w,&h);
                 mouse=true;
-                result.click=event.button.button==SDL_BUTTON_LEFT;
-                result.remove=event.button.button==SDL_BUTTON_RIGHT;
-                result.rotate=event.button.button==SDL_BUTTON_MIDDLE;
+                result.click=event.button.button==SDL_BUTTON_LEFT && !(SDL_GetModState()&KMOD_ALT);
+                if(!result.click){
+                    drag=event.button.button;moved=false;
+                    startX=event.button.x;startY=event.button.y;
+                }
                 result.x=2.f*event.button.x/w-1;
                 result.y=1-2.f*event.button.y/h;
+            }
+            if(event.type==SDL_WINDOWEVENT && event.window.event==SDL_WINDOWEVENT_FOCUS_LOST) drag=0;
+            if(event.type==SDL_MOUSEMOTION && drag){
+                int dx=event.motion.x-startX,dy=event.motion.y-startY;
+                if(moved || dx*dx+dy*dy>=25){
+                    moved=true;startX=event.motion.x;startY=event.motion.y;
+                    if(drag==SDL_BUTTON_LEFT){result.orbit+=5.f*dx/w;result.tilt+=2.f*dy/h;}
+                    else {result.panX+=2.f*dx/w;result.panY-=2.f*dy/h;}
+                }
+            }
+            if(event.type==SDL_MOUSEBUTTONUP && drag==event.button.button){
+                if(!moved){
+                    result.remove=drag==SDL_BUTTON_RIGHT;
+                    result.rotate=drag==SDL_BUTTON_MIDDLE;
+                    result.x=2.f*event.button.x/w-1;result.y=1-2.f*event.button.y/h;mouse=true;
+                }
+                drag=0;
             }
             if(event.type==SDL_CONTROLLERBUTTONDOWN && event.cbutton.button==SDL_CONTROLLER_BUTTON_A)
                 result.activate=true;
         }
-        if(!mouse && (result.put || result.remove || result.rotate || result.link)){
+        if(!mouse){
             int x,y,w,h;
             SDL_GetMouseState(&x,&y);
             SDL_GetWindowSize(window,&w,&h);
             result.x=2.f*x/w-1;result.y=1-2.f*y/h;
         }
         auto k=SDL_GetKeyboardState(nullptr);
-        result.dx=k[SDL_SCANCODE_LEFT]-k[SDL_SCANCODE_RIGHT];
-        result.dy=k[SDL_SCANCODE_DOWN]-k[SDL_SCANCODE_UP];
+        result.dx=(k[SDL_SCANCODE_LEFT]||k[SDL_SCANCODE_A])-(k[SDL_SCANCODE_RIGHT]||k[SDL_SCANCODE_D]);
+        result.dy=(k[SDL_SCANCODE_DOWN]||k[SDL_SCANCODE_S])-(k[SDL_SCANCODE_UP]||k[SDL_SCANCODE_W]);
+        result.held=(k[SDL_SCANCODE_E]||k[SDL_SCANCODE_PERIOD])-(k[SDL_SCANCODE_Q]||k[SDL_SCANCODE_COMMA]);
         return result;
     }
     bool music(Bytes b,bool repeat) override {

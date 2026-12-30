@@ -1,3 +1,4 @@
+#include "engine/orbit.hpp"
 #include "engine/hud.hpp"
 #include "engine/effects.hpp"
 #include "hal/video.hpp"
@@ -226,46 +227,14 @@ int main(int argc,char** argv) try {
         }
         using Clock=std::chrono::steady_clock;
         auto start=Clock::now();
-        float cx=0,cy=-.19f,zoom=1.09f;
-        auto projection=engine::camera(0,0,1);
-        float left=1e9f,right=-1e9f,low=1e9f,high=-1e9f;
-        for(auto& o:objects){
-            if(!o.visible || o.kind[0]=='E' || o.kind[0]=='B') continue;
-            float x=projection[0]*o.x+projection[4]*o.y;
-            float y=projection[1]*o.x+projection[5]*o.y+projection[9]*o.z;
-            left=std::min(left,x);right=std::max(right,x);
-            low=std::min(low,y);high=std::max(high,y);
-        }
-        if(right>left || high>low){
-            zoom=std::min(zoom,1.39f/std::max(right-left,high-low));
-            cx=-zoom*(left+right)/2;
-            cy=-zoom*(low+high)/2+.06f;
-        }
+        engine::Orbit orbit(world,objects);
         engine::Menu menu(levels);
         std::string lastTitle,lastMusic;
         engine::Effects fx(resources.get("Etc.pac",levelName));
-        float followX=0,followY=0,focus=0;
         auto menuStart=Clock::now();
         unsigned showcaseTick=0;
         auto drawScene=[&](){
-            float tx=0,ty=0,strength=0;
-            if(mission->state()==engine::Phase::Running){
-                for(unsigned i=0;i<world.count;++i) if(world.actors[i].solver && objects[i].visible){
-                    auto& o=objects[i];
-                    tx=-(projection[0]*o.x+projection[4]*o.y)*zoom;
-                    ty=-(projection[1]*o.x+projection[5]*o.y+projection[9]*o.z)*zoom;
-                    strength=.45f;
-                    break;
-                }
-            }
-            if(mission->state()==engine::Phase::Planning) followX=followY=focus=0;
-            if(!menu.open){
-                focus+=(strength-focus)*.045f;
-                followX+=((tx-cx)*strength-followX)*.045f;
-                followY+=((ty-cy)*strength-followY)*.045f;
-            }
-            float scale=1+focus*.45f;
-            auto view=engine::camera((cx+followX)*scale,(cy+followY)*scale,zoom*scale);
+            auto view=orbit.view();
             if(enhanced) fx.update(*mission,toolbox,objects,scene);
             host->environment(enhanced?fx.air:hal::Atmosphere{});
             if(levels[current]=="MM.PUZ"){
@@ -411,7 +380,7 @@ int main(int argc,char** argv) try {
                         }
                     }
                     if(!automatic){
-                        toolbox.handle(input,engine::camera(cx,cy,zoom));
+                        toolbox.handle(input,orbit.view());
                         rejected=toolbox.invalid && (input.click || input.put);
                     }
                     if(input.activate){
@@ -419,12 +388,7 @@ int main(int argc,char** argv) try {
                         else mission->reset();
                     }
                 }
-                float nextZoom=std::clamp(zoom+.16f*input.zoom,.1f,4.0f);
-                cx*=nextZoom/zoom;
-                cy*=nextZoom/zoom;
-                zoom=nextZoom;
-                cx+=input.dx*.02f;
-                cy+=input.dy*.02f;
+                orbit.step(input,objects,mission->state()==engine::Phase::Running);
             }
             {
                 const auto before=mission->state();
