@@ -1,6 +1,7 @@
 #pragma once
 #include "toolbox.hpp"
 #include "menu.hpp"
+#include "catalog.hpp"
 #include "settings.hpp"
 namespace engine {
 class Hud {
@@ -8,7 +9,7 @@ class Hud {
     Bytes font;
     unsigned atlas,second;
     Resources assets;
-    std::string locale;
+
     std::map<std::string,unsigned> art;
     std::vector<Vertex> extended;
     std::vector<Vertex> skin;
@@ -22,6 +23,8 @@ class Hud {
     std::vector<Vertex> panels,letters;
     void text(float,float,float,unsigned,const std::string&);
 public:
+    Catalog catalog;
+    bool debug=false;
     int hot=-1;
     float cursorX=0,cursorY=0;
     bool pad=false;

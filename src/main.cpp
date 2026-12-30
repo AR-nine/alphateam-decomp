@@ -253,6 +253,9 @@ int main(int argc,char** argv) try {
         auto menuStart=Clock::now();
         unsigned showcaseTick=0;
         auto drawScene=[&](){
+            auto status="LEGO Alpha Team - "+engine::Catalog::utf8(hud->catalog.mission(levelName,profile.russian));
+            if(status!=lastTitle){host->title(status.c_str());lastTitle=status;}
+            hud->debug=debug;
             auto view=orbit.view();
             fx.shadows=profile.options.v[hal::Shadows];
             fx.particles=profile.options.v[hal::Particles];
@@ -506,16 +509,6 @@ int main(int argc,char** argv) try {
                 }
             }
             if(host){
-                {
-                    std::string status=std::string("Alpha | ")+levelName+" | "+std::to_string(current+1)+"/"+std::to_string(total)+" PgUp/PgDn | ";
-                    switch(mission->state()){
-                        case engine::Phase::Planning:status+="Plan: click arrows to rotate | Space: run";break;
-                        case engine::Phase::Running:status+="Running | R: stop";break;
-                        case engine::Phase::Blocked:status+="Wrong direction | R: plan again";break;
-                        case engine::Phase::Complete:status+="Complete | R: replay";break;
-                    }
-                    if(status!=lastTitle){host->title(status.c_str());lastTitle=status;}
-                }
                 soundtrack();
                 drawScene();
                 if(tour && !visited && world.ticks==3){

@@ -44,7 +44,7 @@ std::string label(const std::string& kind,bool ru){
     return it==names.end()?kind:it->second;
 }
 }
-Hud::Hud(Resources assets,hal::IRenderer& r):renderer(r),font(assets.get("Etc.pac","ARIAL.DDF")),assets(assets){
+Hud::Hud(Resources assets,hal::IRenderer& r):renderer(r),font(assets.get("Etc.pac","ARIAL.DDF")),assets(assets),catalog(assets){
     if(font.size<86+94*18 || !hal::equal({font.data,4},"FNT2") || half(font.data+72)!=33)
         throw std::runtime_error("Missing Arial FNT2 metrics");
     auto image=hal::decodeTga(assets.get("Etc.pac","ARIAL_0.TGA"),-1);
@@ -54,8 +54,6 @@ Hud::Hud(Resources assets,hal::IRenderer& r):renderer(r),font(assets.get("Etc.pa
     if(gui) art["GUI.TGA"]=r.texture(hal::decodeTga(gui));
     auto page=assets.get("Etc.pac","ARIAL_1.TGA");
     second=page?r.texture(hal::decodeTga(page,-1)):atlas;
-    auto strings=assets.get("Locale_en.pac","SPACES_EN.TXT");
-    if(strings) locale.assign(reinterpret_cast<const char*>(strings.data),strings.size);
 
 }
 // GUI.TGA has a horizontal row of four lamps and a vertical steel rail.
@@ -112,7 +110,8 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
         chrome();
     }else quad(panels,0,0,1152,48,ink,0,0,0,0,.96f);
     quad(panels,0,46,1152,2,accent);
-    paragraph(12,12,146,32,18,white,level);
+    paragraph(12,12,146,32,18,white,catalog.mission(level,ru));
+    if(debug) text(12,127,15,white,level);
     const char* enButtons[]={plan?"START  Space":"STOP  Space","RESET  R","NEXT AGENT","CAMERA  F","MENU  Esc"};
     const char* ruButtons[]={plan?"ПУСК  Space":"СТОП  Space","СБРОС  R","СЛЕД. АГЕНТ","КАМЕРА  F","МЕНЮ  Esc"};
     if(pad){
@@ -189,7 +188,7 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
         int count=0;
         for(auto id:tools) if(!objects[id].visible && objects[id].kind==item.kind) ++count;
         auto color=chosen?gold:white;
-        text(x+7,673,13,color,label(item.kind,ru));
+        paragraph(x+7,655,106,25,12,color,catalog.unit(item.kind,ru));
         text(x+7,702,15,color,std::to_string(i-box.first()+1));
         text(x+78,702,14,color,"x"+std::to_string(count));
         auto k=label(item.kind,false);
@@ -223,7 +222,7 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
                 tip("Выберите и укажите место на поле","Select and place on the board");
             float left=std::min(x,642.f);
             quad(panels,left,557,504,48,ink);
-            text(left+12,587,16,white,label(item.kind,ru)+"   /   "+desc);
+            text(left+12,587,16,white,catalog.unit(item.kind,ru)+"   /   "+desc);
         }
     }
     if(tools.empty()) text(16,690,15,muted,ru?cp1251(u8"НЕТ ПЕРЕНОСНЫХ ГАДЖЕТОВ"):"NO MOVABLE GADGETS");
@@ -314,14 +313,14 @@ void Hud::menu(const Menu& m,bool muted){
         float x=246+110*i;
         plate(x,151,106,49,active);
         std::string title=i==0?(ru?cp1251("ВСЕ МИССИИ"):"ALL MISSIONS"):
-            i==5?(ru?cp1251("ОБУЧЕНИЕ"):"TRAINING"):(ru?cp1251("ЭПИЗОД "):"EPISODE ")+std::to_string(i);
-        text(x+7,171,13,active?gold:white,title);
+            i==5?(ru?cp1251("ОБУЧЕНИЕ"):"TRAINING"):catalog.episode(i,ru);
+        paragraph(x+6,152,98,26,11,active?gold:white,title);
         int won=0,total=0;
         for(auto& name:m.levels) if(Profile::campaign(name) && (!i || name[1]=='0'+i)){
             ++total;
             if(profile && profile->stars.count(name)) ++won;
         }
-        text(x+8,191,13,active?cyan:gold,i==5?"M00":("* "+std::to_string(won)+" / "+std::to_string(total)));
+        text(x+8,191,13,active?cyan:gold,i==5?"1 - 4":("* "+std::to_string(won)+" / "+std::to_string(total)));
     }
     int n=int(m.matches.size());
     for(int i=m.first();i<std::min(m.first()+Menu::rows,n);++i){
@@ -331,7 +330,7 @@ void Hud::menu(const Menu& m,bool muted){
         plate(246,y,660,38,active);
         if(active) quad(panels,246,y,4,38,cyan);
         text(262,y+26,14,0xa8c2d6,std::to_string(i+1));
-        text(325,y+26,15,active?cyan:white,name);
+        text(325,y+26,15,active?cyan:white,catalog.mission(name,ru));
         if(profile && profile->stars.count(name)) text(584,y+25,13,gold,ru?cp1251(u8"*  ПРОЙДЕНО"):"*  COMPLETE");
         if(name.find("_SOLVED")!=name.npos) text(778,y+25,11,gold,ru?cp1251(u8"РЕШЕНИЕ"):"PRESET");
         else if(active) text(787,y+25,12,cyan,ru?cp1251(u8"ВЫБРАТЬ"):"LOAD");
@@ -342,8 +341,8 @@ void Hud::menu(const Menu& m,bool muted){
         quad(panels,910,209+320.f*m.first()/n,12,thumb,cyan);
         auto key=m.levels[m.choice()].substr(0,5);
         text(946,185,13,cyan,ru?cp1251(u8"ОБЗОР МИССИИ"):"MISSION PREVIEW");
-        text(946,417,14,white,key);
-        auto name=localized(key,"name");
+        paragraph(946,392,180,34,14,white,catalog.episode(key[1]-48,ru));
+        auto name=catalog.mission(m.levels[m.choice()],ru);
         paragraph(946,425,182,67,14,gold,name);
     }
     if(!n) text(262,248,16,0xa8c2d6,"EMPTY EPISODE");
@@ -379,12 +378,7 @@ void Hud::flush(){
     extended.clear();
 }
 std::string Hud::localized(std::string key,const std::string& field){
-    auto tag="=="+key+" "+field+"==";
-    auto at=locale.find(tag);
-    if(at==locale.npos) return {};
-    at=locale.find_first_not_of(" \r\n",at+tag.size());
-    if(at==locale.npos || locale.compare(at,2,"==")==0) return {};
-    return locale.substr(at,locale.find_first_of("\r\n",at)-at);
+    return catalog.get(key+" "+field,profile && profile->russian);
 }
 void Hud::picture(std::string key,float x,float y,float w,float h){
     auto& texture=art[key];
@@ -560,8 +554,8 @@ void Hud::panel(const Panel& panel,const std::string& level,bool silent,bool eff
         quad(panels,536,92,562,5,gold);
         tile(536,97,18,531,4,74,18,178);
         tile(1080,97,18,531,82,74,15,178);
-        text(568,143,18,cyan,key);
-        paragraph(568,152,500,64,22,white,localized(key,"name"));
+        text(568,143,18,cyan,catalog.episode(key[1]-48,ru));
+        paragraph(568,152,500,64,22,white,catalog.mission(level,ru));
         if(state==Screen::Brief) paragraph(782,224,290,188,16,muted,localized(key,"adventure load"));
         paragraph(568,432,498,178,18,white,localized(key,"goal"));
     }

@@ -244,7 +244,7 @@ class Desktop final: public Host {
     }
     unsigned movieBytes() const override {return mixed.load(std::memory_order_relaxed);}
 public:
-    void init(const char* levelName,int msaa){
+    void init(const char*,int msaa){
         SDL_SetMainReady();
         SDL_SetHintWithPriority(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"0",SDL_HINT_DEFAULT);
 #ifdef _WIN32
@@ -262,7 +262,7 @@ public:
         SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24);
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS,msaa?1:0);
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES,msaa);
-        window=SDL_CreateWindow((std::string("Alpha | ")+levelName+" | PUZ viewer").c_str(),0x2fff0000,0x2fff0000,1152,720,6|SDL_WINDOW_RESIZABLE);
+        window=SDL_CreateWindow("LEGO Alpha Team",0x2fff0000,0x2fff0000,1152,720,6|SDL_WINDOW_RESIZABLE);
         if(!window || !(context=SDL_GL_CreateContext(window))) throw std::runtime_error(SDL_GetError());
         std::printf("OpenGL %s\n",proc<const char*,U>("glGetString")(0x1F02));
         gl=std::make_unique<GL>();
