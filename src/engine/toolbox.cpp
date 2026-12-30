@@ -7,24 +7,7 @@ Toolbox::Toolbox(Mission& m,const std::vector<Instance>& list,const Scene& scene
         auto& a=list[i];
         slots.push_back({a.x,a.y,a.z});
     }
-    for(auto& o:list){
-        if(o.kind[0]!='E') continue;
-        auto model=scene.model(o.kind);
-        if(!model) continue;
-        auto transform=o.matrix();
-        for(auto box:model->floors){
-            auto rotate=[&](float& x,float& y){
-                float old=x;
-                x=transform[0]*old+transform[4]*y;
-                y=transform[1]*old+transform[5]*y;
-            };
-            rotate(box.x,box.y);
-            rotate(box.ux,box.uy);
-            rotate(box.vx,box.vy);
-            box.x+=o.x;box.y+=o.y;box.z+=o.z;
-            floors.push_back(box);
-        }
-    }
+    floors=scene.platforms(list);
 }
 bool Toolbox::locate(float x,float y,const Matrix& v,Point& best) const {
     float det=v[0]*v[5]-v[1]*v[4];

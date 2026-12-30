@@ -51,7 +51,8 @@ const char* soundName(Cue c){
     static_assert(sizeof(names)/sizeof(*names)==unsigned(Cue::Count));
     return names[unsigned(c)];
 }
-Mission::Mission(World& w,std::vector<Instance>& list):world(w),objects(list),layout(list){
+Mission::Mission(World& w,std::vector<Instance>& list,const Scene* geometry):world(w),objects(list),layout(list),scene(geometry){
+    if(scene) floors=scene->platforms(list);
     if(list.size()!=w.count) throw std::runtime_error("Actor count mismatch");
     for(unsigned i=0;i<w.count;++i)
         if(!w.actors[i].locked && list[i].visible && list[i].kind[0]=='U') tools.push_back(i);
@@ -128,6 +129,19 @@ bool Mission::store(unsigned i){
 }
 bool Mission::canPlace(unsigned i,float x,float y,float z) const {
     if(phase!=Phase::Planning || !available(i) || !std::isfinite(x+y+z)) return false;
+    // Keep native gadget sockets even where the environment lacks a box.
+    bool layer=false,supported=false;
+    for(auto& f:floors) if(std::abs(f.z-z)<1){
+        layer=true;
+        if(f.contains(x,y)){supported=true;break;}
+    }
+    if(layer && !supported){
+        for(auto id:tools){
+            auto& slot=world.actors[id];
+            if(std::abs(slot.z-z)<1 && std::hypot(slot.x-x,slot.y-y)<1){supported=true;break;}
+        }
+        if(!supported) return false;
+    }
     for(unsigned j=0;j<world.count;++j){
         const auto& other=layout[j];
         if(i==j || world.actors[j].parent==i || !other.visible || other.kind[0]=='E' || other.kind.rfind("CU",0)==0) continue;
@@ -235,8 +249,8 @@ void Mission::apply(const World& plan){
 void Mission::reset(){
     phase=Phase::Planning;
     walkers.clear();
-    beams.clear();impacts.clear();
-    events=0;
+    beams.clear();impacts.clear();bombs.clear();
+    events=0;remote.fill(false);operatorId.fill(512);
     objects=layout;
     world.solved=false;
     for(unsigned j=0;j<world.linkCount;++j){
@@ -249,7 +263,36 @@ void Mission::reset(){
         a.age=a.received=0;
     }
 }
+void Mission::collectSurfaces(){
+    surfaces.clear();
+    if(!scene) return;
+    for(auto& item:layout){
+        if(!item.visible || (item.kind[0]!='E' && item.kind!="U0016")) continue;
+        auto model=scene->model(item.kind);
+        if(!model) continue;
+        auto m=item.matrix();
+        for(auto& entry:model->batches){
+            auto& name=entry.first.first;
+            if(name.find("WATER")!=name.npos || name.find("LAVA")!=name.npos ||
+               name.find("GOO")!=name.npos || name.find("STARFIELD")!=name.npos) continue;
+            auto& v=entry.second.vertices;
+            for(size_t j=0;j+2<v.size();j+=3){
+                Surface s{};
+                bool flat=true;
+                for(int i=0;i<3;++i){
+                    auto& p=v[j+i];
+                    auto coord=[&](int k){return m[k]*p.x+m[k+4]*p.y+m[k+8]*p.z+m[k+12];};
+                    s.x[i]=coord(0);s.y[i]=coord(1);
+                    if(!i) s.z=coord(2);
+                    else if(std::abs(s.z-coord(2))>.1f) flat=false;
+                }
+                if(flat) surfaces.push_back(s);
+            }
+        }
+    }
+}
 void Mission::build(){
+    collectSurfaces();
     edges.resize(world.count);
     for(unsigned i=0;i<world.count;++i){
         edges[i].fill(world.count);
@@ -377,6 +420,7 @@ void Mission::laser(unsigned i){
         }
         if(hit==world.count || breakable(layout[hit].kind)) break;
         world.actors[hit].pending=true;
+        remote[hit]=true;
         if(!mirror(layout[hit].kind)) break;
         if(layout[hit].kind=="U0132"){
             if(vertical){
@@ -387,13 +431,93 @@ void Mission::laser(unsigned i){
         i=hit;
     }
 }
+// Clip a level walking segment to the oriented DDEnv boxes. Merge touching
+// intervals so seams never stop an agent, but even sub-tick gaps do.
+float Mission::supportedWalk(const Instance& a,const Instance& b) const {
+    if((floors.empty() && surfaces.empty()) || std::abs(a.z-b.z)>.01f) return 1;
+    std::vector<std::pair<float,float>> spans;
+    for(auto& f:floors){
+        if(std::abs(a.z-f.z)>1) continue;
+        float lo=0,hi=1;
+        auto clip=[&](float ux,float uy,float half){
+            float x=(a.x-f.x)*ux+(a.y-f.y)*uy;
+            float dx=(b.x-a.x)*ux+(b.y-a.y)*uy;
+            half+=.01f; // rounding in FIN orientation axes
+            if(std::abs(dx)<1e-6f) return std::abs(x)<=half;
+            float t0=(-half-x)/dx,t1=(half-x)/dx;
+            lo=std::max(lo,std::min(t0,t1));
+            hi=std::min(hi,std::max(t0,t1));
+            return lo<=hi;
+        };
+        if(clip(f.ux,f.uy,f.width) && clip(f.vx,f.vy,f.depth))
+            spans.emplace_back(lo,hi);
+    }
+    // Some DDEnv boxes leave seams or omit the top of a raised platform.
+    // Intersect with each coplanar FIN face, never its enclosing rectangle.
+    for(auto& s:surfaces){
+        if(s.z>a.z+1 || s.z<a.z-10) continue; // shallow grating inset
+        float area=(s.x[1]-s.x[0])*(s.y[2]-s.y[0])-(s.y[1]-s.y[0])*(s.x[2]-s.x[0]);
+        if(std::abs(area)<.001f) continue;
+        float lo=0,hi=1;
+        for(int i=0;i<3 && lo<=hi;++i){
+            int j=(i+1)%3;
+            float x=s.x[j]-s.x[i],y=s.y[j]-s.y[i];
+            float side=area>0?1.f:-1.f;
+            float u=side*(x*(a.y-s.y[i])-y*(a.x-s.x[i]))+.01f*std::hypot(x,y);
+            float v=side*(x*(b.y-a.y)-y*(b.x-a.x));
+            if(v>0) lo=std::max(lo,-u/v);
+            else if(v<0) hi=std::min(hi,-u/v);
+            else if(u<0) hi=-1;
+        }
+        if(lo<=hi) spans.emplace_back(lo,hi);
+    }
+    std::sort(spans.begin(),spans.end());
+    // Some environments have no decoded floor at the actor's elevation.
+    if(spans.empty() || spans.front().first>0) return 1;
+    float end=0;
+    for(auto [lo,hi]:spans){
+        if(lo>end) break;
+        end=std::max(end,hi);
+    }
+    return end;
+}
 void Mission::aim(Walker& w,unsigned target){
     if(std::getenv("ALPHA_TRACE")) std::printf("%s>%s(%.0f,%.0f)\n",layout[w.id].kind.substr(4).c_str(),target==world.count?"STOP":layout[target].kind.c_str(),objects[w.id].x,objects[w.id].y);
-    if(target==world.count || ++w.steps>world.count*4){w.stopped=true;return;}
+    if(target==world.count || remoteExit(target) || ++w.steps>world.count*4){w.stopped=true;return;}
     auto& a=objects[w.id];auto& b=layout[target];
     w.target=target;w.travel=0;
     w.x=a.x;w.y=a.y;w.z=a.z;
-    w.distance=std::hypot(b.x-a.x,b.y-a.y);
+    w.supported=w.jump?1.f:supportedWalk(a,b);
+    w.corner=false;
+    // Only the automatic trip to an already opened exit can turn without
+    // a vector. Try a supported right-angle path instead of cutting a corner.
+    if(w.supported<1 && world.actors[target].goal && world.actors[target].active){
+        for(bool horizontal:{true,false}){
+            Instance corner=a;
+            if(horizontal) corner.x=b.x; else corner.y=b.y;
+            if(supportedWalk(a,corner)==1 && supportedWalk(corner,b)==1 &&
+               supportedWalk(b,corner)==1 && supportedWalk(corner,a)==1){
+                w.corner=true;w.viaX=corner.x;w.viaY=corner.y;w.supported=1;
+                break;
+            }
+        }
+    }
+    // A pusher or booster propels its passenger off the edge.
+    auto& source=layout[w.node];
+    bool pushed=(source.kind=="U0026" || source.kind=="U0184") && w.heading==direction(source);
+    if(w.supported<1 && pushed){
+        w.jump=true;
+        w.supported=1;
+        emit(Cue::Jump);
+    }
+    // A door pivot may sit inside the wall. Stop at its threshold rather
+    // than moving the agent's feet beyond the last supported position.
+    w.threshold=w.supported<1 && world.actors[target].goal && world.actors[target].active &&
+        (1-w.supported)*std::hypot(b.x-a.x,b.y-a.y)<=12;
+    if(w.supported<1 && std::getenv("ALPHA_TRACE"))
+        std::printf("gap %s to %s (%.0f,%.0f,%.0f) -> (%.0f,%.0f,%.0f) at %.4f\n",
+            layout[w.node].kind.c_str(),b.kind.c_str(),a.x,a.y,a.z,b.x,b.y,b.z,w.supported);
+    w.distance=w.corner?std::hypot(w.viaX-a.x,w.viaY-a.y):std::hypot(b.x-a.x,b.y-a.y);
     float speed=layout[w.node].kind=="U0181" || layout[w.node].kind=="U0184"?13.f:(w.jump?10.f:7.5f);
     w.duration=std::max(1u,unsigned(std::ceil(w.distance/speed)));
 }
@@ -433,6 +557,29 @@ void Mission::advance(Walker& w){
     auto& b=layout[w.target];
     if(w.carrier<world.count){
         unsigned id=w.carrier;
+        if(layout[id].kind=="U0057" && world.actors[id].active){
+            auto& bomb=objects[id];
+            for(auto& r:bombs) if(r.id==id){
+                a.x=bomb.x+layout[w.id].x-layout[id].x;
+                a.y=bomb.y+layout[w.id].y-layout[id].y;
+                a.z=bomb.z+layout[w.id].z-layout[id].z;
+                return;
+            }
+            if(!bomb.visible){
+                // Release the rider at impact, retaining forward momentum.
+                unsigned next=world.count;
+                float nearest=1e9f;
+                w.heading=direction(bomb);
+                for(unsigned i=0;i<world.count;++i){
+                    auto& o=objects[i];
+                    if(!contact(o.kind) || !o.visible || std::abs(o.z-bomb.z)>76) continue;
+                    float distance=along(bomb,o,w.heading,18);
+                    if(distance>1 && distance<nearest){nearest=distance;next=i;}
+                }
+                w.carrier=512;w.jump=true;w.stalled=0;
+                aim(w,next);return;
+            }
+        }
         if(!world.actors[id].active || world.actors[id].age<6){
             if(++w.stalled>=480) w.stopped=true;
             return;
@@ -518,15 +665,23 @@ void Mission::advance(Walker& w){
         w.z=objects[w.node].z;
     }
     float t=float(++w.travel)/w.duration;
+    if(t>w.supported){
+        a.playback={};
+        if(w.threshold && goal && open()){phase=Phase::Complete;emit(Cue::Victory);}
+        w.stopped=true;
+        return;
+    }
     a.playback={Motion::Run,world.ticks};
-    float desired=std::atan2(w.x-b.x,w.y-b.y);
+    float x=w.corner?w.viaX:b.x,y=w.corner?w.viaY:b.y;
+    float desired=std::atan2(w.x-x,w.y-y);
     float yaw=a.angle*a.az;
     a.angle=yaw+std::clamp(std::remainder(desired-yaw,4*turn),-.27f,.27f);
     a.ax=a.ay=0;a.az=1;
-    a.x=w.x+(b.x-w.x)*t;a.y=w.y+(b.y-w.y)*t;
+    a.x=w.x+(x-w.x)*t;a.y=w.y+(y-w.y)*t;
     a.z=w.z+(b.z-w.z)*t+(w.jump?480*t*(1-t):0);
     if(!w.jump && world.ticks%12==0) emit(Cue::Step);
     if(w.travel<w.duration) return;
+    if(w.corner){aim(w,w.target);return;}
     if(goal){phase=Phase::Complete;emit(Cue::Victory);return;}
     bool airborne=w.jump;
     // A remote signal may already have powered the panel during approach.
@@ -539,6 +694,7 @@ void Mission::advance(Walker& w){
         }
     }
     w.node=w.target;
+    if(!world.actors[w.node].active) operatorId[w.node]=w.id;
     world.actors[w.node].pending=true;
     w.jump=spring(b.kind) || b.kind=="U0188" || b.kind=="U0186" || b.kind=="U0038";
     if(b.kind=="OG0033"){
@@ -572,7 +728,15 @@ void Mission::advance(Walker& w){
         if(next!=world.count){emit(Cue::Jump);aim(w,next);return;}
     }
     if(b.kind=="U0057"){
-        // A head-on push releases the passenger and sends the pusher back.
+        roll(w.node,false);
+        // A moving charge clears the lane for the agent behind it.
+        bool rolling=std::any_of(bombs.begin(),bombs.end(),[&](auto& r){return r.id==w.node;});
+        if(rolling){
+            // Hold the launch button long enough for the rider to clear
+            // the pusher's collision radius before following in the lane.
+            w.wait=15;
+            return;
+        }
         for(auto& other:walkers) if(other.carrier==w.node && w.heading==direction(b)){
             w.heading^=2;
             break;
@@ -645,7 +809,73 @@ void Mission::explode(unsigned index){
     for(unsigned i=0;i<world.count;++i)
         if(world.actors[i].active && (layout[i].kind=="U0198" || layout[i].kind=="U0204")) laser(i);
 }
+// The rider and the rolling charge are separate bodies. Only a pusher
+// can send a charge over a gap; a rolling charge must stay on the track.
+void Mission::roll(unsigned id,bool launched){
+    auto& src=objects[id];
+    int heading=direction(src);
+    unsigned hit=world.count;
+    float nearest=1e9f;
+    for(unsigned i=0;i<world.count;++i){
+        auto& obj=objects[i];
+        if(i==id || !obj.visible || std::abs(obj.z-src.z)>18) continue;
+        if(!breakable(obj.kind) && obj.kind!="OG0019B" && obj.kind!="U0026") continue;
+        float dist=along(src,obj,heading,18);
+        if(dist>1 && dist<nearest){hit=i;nearest=dist;}
+    }
+    if(hit==world.count || (!launched && supportedWalk(src,objects[hit])<1)) return;
+    bombs.push_back({id,hit,0,unsigned(std::ceil(nearest/(launched?13:8))),src.x,src.y,src.z,launched});
+}
+bool Mission::remoteExit(unsigned door) const {
+    const auto& goal=world.actors[door];
+    if(!goal.goal || !goal.active || goal.received<goal.required || !goal.tag) return false;
+    // Follow the actual signal chain from the lock to its indicator to
+    // the portal. A remote release does not require a run across the void.
+    auto matches=[](Bytes target,Bytes tag){
+        return target && tag && hal::equal(target,std::string(reinterpret_cast<const char*>(tag.data),tag.size).c_str());
+    };
+    unsigned first=512;
+    for(unsigned j=0;j<world.count;++j){
+        auto& lamp=world.actors[j];
+        if(layout[j].kind!="OG0004" || !lamp.active || !matches(lamp.target,goal.tag)) continue;
+        for(unsigned k=0;k<world.count;++k){
+            auto& lock=world.actors[k];
+            if(!lock.active || !matches(lock.target,lamp.tag)) continue;
+            if(remote[k]) return true;
+            for(unsigned n=0;n<world.linkCount;++n){
+                auto& link=world.links[n];
+                if(link.size && link.progress==link.size && link.path[link.size-1]==k) return true;
+            }
+            // Separate agents holding different switches cannot both be
+            // routed through the exit. The final lock is the objective.
+            if(operatorId[k]!=512){
+                if(first!=512 && first!=operatorId[k]) return true;
+                first=operatorId[k];
+            }
+        }
+    }
+    return false;
+}
 void Mission::mechanisms(){
+    for(size_t j=bombs.size();j>0;--j){
+        auto charge=bombs[j-1];
+        auto& src=objects[charge.id];
+        auto& dst=objects[charge.hit];
+        float t=float(++bombs[j-1].elapsed)/charge.duration;
+        src.x=charge.x+t*(dst.x-charge.x);
+        src.y=charge.y+t*(dst.y-charge.y);
+        src.z=charge.z+t*(dst.z-charge.z)+(charge.launched?320*t*(1-t):0);
+        if(t<1) continue;
+        bombs.erase(bombs.begin()+j-1);
+        world.actors[charge.hit].pending=true;
+        if(dst.kind=="U0026" && !charge.launched){
+            src.angle=dst.angle;src.az=dst.az;
+            roll(charge.id,true);
+        }else{
+            remote[charge.hit]=true;
+            explode(charge.id);src.visible=false;emit(Cue::Explode);
+        }
+    }
     for(unsigned i=0;i<world.count;++i){
         auto& actor=world.actors[i];
         if(!actor.active || actor.stored) continue;
@@ -679,7 +909,8 @@ void Mission::simulate(){
         Move p{a.x,a.y,a.z};
         if(!w.stopped && w.carrier>=world.count && !w.wait && !w.waiting && !(world.actors[w.target].goal && world.actors[w.target].age<29)){
             float t=float(w.travel+1)/w.duration;
-            p={w.x+(b.x-w.x)*t,w.y+(b.y-w.y)*t,w.z+(b.z-w.z)*t+(w.jump?480*t*(1-t):0)};
+            if(t>w.supported) t=float(w.travel)/w.duration;
+            p={w.x+((w.corner?w.viaX:b.x)-w.x)*t,w.y+((w.corner?w.viaY:b.y)-w.y)*t,w.z+(b.z-w.z)*t+(w.jump?480*t*(1-t):0)};
         }
         moves.push_back(p);
     }
@@ -694,7 +925,7 @@ void Mission::simulate(){
         else if(std::hypot(q.x-a.x,q.y-a.y)>=26) p.wait=true;
         else p.wait=q.wait=true;
     }
-    bool moving=false;
+    bool moving=!bombs.empty();
     for(size_t j=0;j<walkers.size();++j){
         auto& w=walkers[j];
         if(w.stopped) continue;
@@ -748,6 +979,10 @@ void Mission::simulate(){
         moving|=!w.stopped;
     }
     for(auto& impact:impacts) moving|=impact.remaining!=0;
+    for(unsigned i=0;i<world.count;++i) if(world.actors[i].goal && remoteExit(i)){
+        if(world.actors[i].age>=30 && phase==Phase::Running){phase=Phase::Complete;emit(Cue::Victory);}
+        moving=true;
+    }
     for(unsigned i=0;i<world.count;++i) moving|=world.actors[i].pending;
     for(unsigned j=0;j<world.linkCount;++j){
         auto& link=world.links[j];
@@ -777,6 +1012,7 @@ void Mission::tick(){
         }
         if(!a.active) continue;
         if(!a.age && layout[i].kind=="U0197A") explode(i);
+
         if(!a.age && std::getenv("ALPHA_TRACE")) std::printf("+%s(%.0f,%.0f)\n",layout[i].kind.c_str(),layout[i].x,layout[i].y);
         if(!a.age && emitter(layout[i].kind)) laser(i);
         auto& kind=layout[i].kind;

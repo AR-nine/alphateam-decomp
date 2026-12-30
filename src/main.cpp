@@ -162,7 +162,7 @@ int main(int argc,char** argv) try {
         }
         std::printf("textures=%zu\n",scene.textureCount());
         std::printf("loaded %s skipped=%u\n",levelName,missing);
-        auto mission=std::make_unique<engine::Mission>(world,objects);
+        auto mission=std::make_unique<engine::Mission>(world,objects,&scene);
         const bool automatic=headless || smoke;
         if(audit){
             mission->run();

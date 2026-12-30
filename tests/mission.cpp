@@ -153,7 +153,28 @@ int main(int argc,char** argv){
         engine::Platform rotated{10,20,36,0,1,-1,0,20,5};
         CHECK(rotated.contains(15,40) && !rotated.contains(16,40));
         CHECK(!rotated.contains(10,41));
-        engine::Mission plan(*puzzle,list);
+        // The stock arrows point straight across an 80-unit hole. Check
+        // every tick, since a failed trial alone could hide a later stop.
+        engine::Mission plan(*puzzle,list,&scene);
+        unsigned runner=0;
+        while(runner<puzzle->count && !puzzle->actors[runner].solver) ++runner;
+        CHECK(runner<puzzle->count);
+        auto supportedAt=[&](float x,float y){
+            for(auto& platform:model->floors)
+                if(platform.z==108 && platform.contains(x,y)) return true;
+            return false;
+        };
+        CHECK(!supportedAt(-220,-410));
+        CHECK(!plan.canPlace(plan.inventory().front(),-220,-410,108));
+        plan.run();
+        for(int i=0;i<600;++i){
+            plan.tick();
+            CHECK(supportedAt(list[runner].x,list[runner].y));
+            CHECK(!plan.open() && !puzzle->solved && !plan.consume(Cue::Victory));
+        }
+        CHECK(plan.state()==Phase::Blocked && plan.consume(Cue::Fail));
+        CHECK(list[runner].x>=-180 && list[runner].x<-170 && list[runner].y==-410);
+        plan.reset();
         engine::Toolbox box(plan,list,scene);
         auto view=engine::camera(0,0,1);
         auto id=plan.inventory().at(0);
@@ -176,6 +197,17 @@ int main(int argc,char** argv){
         CHECK(box.invalid && list[id].x==-500);
         plan.run();plan.reset();
         CHECK(list[id].visible && list[id].x==-500 && list[id].y==-90);
+        auto solution=std::make_unique<engine::World>();
+        CHECK(solution->parse(hal::member(disk->read("Etc.pac"),"M1020_SOLVED.PUZ")));
+        plan.apply(*solution);
+        plan.run();
+        bool detour=false;
+        for(int i=0;i<600;++i){
+            plan.tick();
+            CHECK(supportedAt(list[runner].x,list[runner].y));
+            detour|=list[runner].y==-90;
+        }
+        CHECK(detour && plan.state()==Phase::Complete && plan.open() && plan.consume(Cue::Victory));
     }
     return 0;
 }

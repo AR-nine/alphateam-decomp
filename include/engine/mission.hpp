@@ -9,15 +9,22 @@ class Mission {
         unsigned id,node,target,steps=0,wait=0,travel=0;
         int heading;
         std::vector<std::pair<unsigned,int>> turns;
-        bool stopped=false,jump=false,waiting=false;
+        bool stopped=false,jump=false,waiting=false,threshold=false,corner=false;
+        float viaX=0,viaY=0;
         unsigned liftWait=0,stalled=0,obstructed=0,carrier=512;
-        float x=0,y=0,z=0,distance=0;
+        float x=0,y=0,z=0,distance=0,supported=1;
         unsigned duration=0;
         Walker(unsigned i,int dir):id(i),node(i),target(i),heading(dir){}
     };
     World& world;
     std::vector<Instance>& objects;
     std::vector<Instance> layout;
+    const Scene* scene;
+    std::vector<Platform> floors;
+    struct Surface {float x[3],y[3],z;};
+    std::vector<Surface> surfaces;
+    void collectSurfaces();
+    float supportedWalk(const Instance&,const Instance&) const;
     std::vector<unsigned> tools;
     std::vector<Walker> walkers;
     std::vector<std::array<unsigned,4>> edges;
@@ -29,6 +36,16 @@ class Mission {
     void simulate();
     void mechanisms();
     void explode(unsigned);
+    struct Rolling {
+        unsigned id,hit,elapsed,duration;
+        float x,y,z;
+        bool launched;
+    };
+    std::vector<Rolling> bombs;
+    std::array<bool,512> remote{};
+    std::array<unsigned,512> operatorId{};
+    void roll(unsigned,bool);
+    bool remoteExit(unsigned) const;
     std::vector<std::array<float,5>> beams;
     void aim(Walker&,unsigned);
     struct Impact {unsigned target,remaining;};
@@ -36,7 +53,7 @@ class Mission {
     void launch(unsigned);
     void laser(unsigned);
 public:
-    Mission(World&,std::vector<Instance>&);
+    Mission(World&,std::vector<Instance>&,const Scene* geometry=nullptr);
     const auto& rays() const {return beams;}
     Phase state() const {return phase;}
     unsigned panelIndex() const;

@@ -15,6 +15,10 @@ def check(log):
     ids = {key for key, ok in trials}
     if len(ids) != 51 or len(trials) != 51 or "audited=111 incomplete=0" not in log:
         raise ValueError("incomplete catalog")
+    # The stock M1020 arrows lead into a gap. A successful saved plan
+    # alone cannot catch walking through the missing strip of floor.
+    if not re.search(r"^baseline M1020\.PUZ state=2\s*$", log, re.M):
+        raise ValueError("M1020 must stop at the gap before applying the solution")
     previous = BASELINE | GAINS
     print("episode total previous current remaining")
     for ep in "1234":

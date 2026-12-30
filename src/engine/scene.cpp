@@ -388,6 +388,28 @@ unsigned Scene::loadTexture(const std::string& name){
     }
     throw std::runtime_error("Missing texture "+name);
 }
+std::vector<Platform> Scene::platforms(const std::vector<Instance>& list) const {
+    std::vector<Platform> floors;
+    for(auto& o:list){
+        if(o.kind[0]!='E') continue;
+        auto model=this->model(o.kind);
+        if(!model) continue;
+        auto transform=o.matrix();
+        for(auto box:model->floors){
+            auto rotate=[&](float& x,float& y){
+                float old=x;
+                x=transform[0]*old+transform[4]*y;
+                y=transform[1]*old+transform[5]*y;
+            };
+            rotate(box.x,box.y);
+            rotate(box.ux,box.uy);
+            rotate(box.vx,box.vy);
+            box.x+=o.x;box.y+=o.y;box.z+=o.z;
+            floors.push_back(box);
+        }
+    }
+    return floors;
+}
 void Scene::load(const std::string& name){
     if(models.count(name)) return;
     auto model=parseModel(assets.get("Fin.pac",(name+".FIN").c_str()));

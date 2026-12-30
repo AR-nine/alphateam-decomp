@@ -49,6 +49,7 @@ class Scene {
 public:
     Scene(Resources resources,hal::IRenderer* r):assets(resources),renderer(r){}
     void load(const std::string&);
+    std::vector<Platform> platforms(const std::vector<Instance>&) const;
     int hover=-1;
     void draw(const std::string&,const Matrix&,float glow=0,Playback playback={});
     const Model* model(const std::string& name) const {

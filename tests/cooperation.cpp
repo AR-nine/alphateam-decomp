@@ -24,6 +24,25 @@ int main(){
     for(int i=0;i<180;++i) panels.tick();
     CHECK(world.actors[1].active && world.actors[2].active && panels.state()==Phase::Complete);
 
+    // An energized receiver opens only its own lock. The solver must
+    // not be routed to a second switch or awarded a partially open door.
+    for(int locks:{1,2}){
+        auto signal=load(
+            "T0015;runner;0;60;0;0;0;0;1;S;Solver;x;\n"
+            "U0198;source;0;0;0;0;0;0;1;\n"
+            "OG0018B;receiver;0;-300;0;0;0;0;1;S;Activate;lamp;\n"
+            "OG0004;lamp;500;0;0;0;0;0;1;S;Tagname;lamp;S;Activate;gate;\n"
+            "OG0019A;door;600;0;0;0;0;0;1;S;Tagname;gate;S;Goal;x;I;Number;"+std::to_string(locks)+";\n");
+        signal.run();
+        for(int tick=0;tick<600;++tick){
+            signal.tick();
+            CHECK(actors[0].x==0);
+            if(signal.state()==Phase::Complete) CHECK(locks==1 && signal.open());
+        }
+        CHECK(world.actors[4].received==1);
+        CHECK((signal.state()==Phase::Complete)==(locks==1));
+        CHECK(signal.consume(Cue::Victory)==(locks==1));
+    }
     auto beam=load(
         "T0015;runner;0;60;0;0;0;0;1;S;Solver;x;\n"
         "U0198;source;0;0;0;0;0;0;1;\n"
