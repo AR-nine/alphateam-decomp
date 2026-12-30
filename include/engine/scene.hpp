@@ -53,7 +53,17 @@ struct Platform {
 struct Flip {
     float speed=1,offset=0,period=0;
     std::vector<std::string> names;
-    unsigned index(unsigned frame) const {
+    // FIN stores expressions in a flip array, but the actor selects a pose.
+    unsigned index(unsigned frame,Motion motion=Motion::Rest) const {
+        if(names.size()==3 && names[1].find("_HAPPY.TGA")!=std::string::npos &&
+           names[2].find("_PAIN.TGA")!=std::string::npos){
+            switch(motion){
+            case Motion::Victory:return 1;
+            case Motion::Impact:case Motion::Fall:case Motion::Zap:case Motion::Water:
+            case Motion::Magma:case Motion::Goo:case Motion::Foliage:case Motion::Defeat:return 2;
+            default:return 0;
+            }
+        }
         if(names.empty() || period<=0) return 0;
         float phase=std::fmod(frame*80.f*speed+offset,period);
         if(phase<0) phase+=period;

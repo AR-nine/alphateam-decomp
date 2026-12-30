@@ -548,7 +548,7 @@ void Scene::draw(const std::string& name,const Matrix& model,float glow,Playback
         auto anim=asset.flips.find(tex);
         if(anim!=asset.flips.end()){
             auto& flip=anim->second;
-            auto it=textures.find(flip.names[flip.index(frame)]);
+            auto it=textures.find(flip.names[flip.index(frame,playback.motion)]);
             if(it!=textures.end()) base=it->second;
         }
         renderer->draw(b.mesh,base,b.light,model,hover>=0 && b.action==hover?1.f:glow);
