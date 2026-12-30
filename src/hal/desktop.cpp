@@ -6,6 +6,7 @@
 
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
+#include "controllers.hpp"
 #include <SDL_opengl.h>
 #include <algorithm>
 #include <map>
@@ -190,7 +191,8 @@ void main(){
 };
 class Desktop final: public Host {
     SDL_Window* window=nullptr;
-    SDL_GameController* pad=nullptr;
+    Controllers controllers;
+    bool usingPad=false;
     void* context=nullptr;
     std::unique_ptr<GL> gl;
     std::map<const uint8_t*,Mix_Chunk*> sounds;
@@ -205,7 +207,12 @@ class Desktop final: public Host {
 public:
     void init(const char* levelName){
         SDL_SetMainReady();
-        if(SDL_Init(0x2020)) throw std::runtime_error(SDL_GetError());
+        SDL_SetHintWithPriority(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"0",SDL_HINT_DEFAULT);
+#ifdef _WIN32
+        SDL_SetHintWithPriority(SDL_HINT_XINPUT_ENABLED,"1",SDL_HINT_DEFAULT);
+        SDL_SetHintWithPriority(SDL_HINT_DIRECTINPUT_ENABLED,"1",SDL_HINT_DEFAULT);
+#endif
+        if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_GAMECONTROLLER|SDL_INIT_JOYSTICK)) throw std::runtime_error(SDL_GetError());
         SDL_GL_SetAttribute(static_cast<SDL_GLattr>(17),3);
         SDL_GL_SetAttribute(static_cast<SDL_GLattr>(18),3);
         SDL_GL_SetAttribute(static_cast<SDL_GLattr>(21),1);
@@ -219,8 +226,7 @@ public:
         std::printf("OpenGL %s\n",proc<const char*,U>("glGetString")(0x1F02));
         gl=std::make_unique<GL>();
         std::printf("Shaders ready\n");
-        for(int i=0;i<SDL_NumJoysticks() && !pad;++i)
-            if(SDL_IsGameController(i)) pad=SDL_GameControllerOpen(i);
+        for(int i=0;i<SDL_NumJoysticks();++i) controllers.add(i);
         sound=SDL_Init(0x10)==0 && Mix_OpenAudio(22050,0x8010,2,512)==0;
         if(sound){Mix_ReserveChannels(1);Mix_Volume(0,32);}
         std::printf("Mixer %s\n",sound?"ready":SDL_GetError());
@@ -232,7 +238,7 @@ public:
             for(auto& entry:sounds) Mix_FreeChunk(entry.second);
             Mix_CloseAudio();
         }
-        if(pad) SDL_GameControllerClose(pad);
+        controllers.clear();
         gl.reset();
         if(context) SDL_GL_DeleteContext(context);
         if(window) SDL_DestroyWindow(window);
@@ -256,7 +262,7 @@ public:
     bool moved=false;
     Input poll() override {
         Input result{};
-        bool mouse=false;
+        bool mouse=false,desktopInput=false;
         int w,h;
         SDL_GetWindowSize(window,&w,&h);
         w=std::max(1,w);h=std::max(1,h);
@@ -315,8 +321,10 @@ public:
                 }
                 drag=0;
             }
-            if(event.type==SDL_CONTROLLERBUTTONDOWN && event.cbutton.button==SDL_CONTROLLER_BUTTON_A)
-                result.activate=true;
+            if(event.type==SDL_JOYDEVICEADDED) controllers.add(event.jdevice.which);
+            if(event.type==SDL_JOYDEVICEREMOVED){controllers.remove(event.jdevice.which);usingPad=false;}
+            if(event.type==SDL_KEYDOWN || event.type==SDL_MOUSEBUTTONDOWN || event.type==SDL_MOUSEWHEEL ||
+               (event.type==SDL_MOUSEMOTION && (event.motion.xrel || event.motion.yrel))) desktopInput=true;
         }
         if(!mouse){
             int x,y,w,h;
@@ -328,6 +336,10 @@ public:
         result.dx=(k[SDL_SCANCODE_LEFT]||k[SDL_SCANCODE_A])-(k[SDL_SCANCODE_RIGHT]||k[SDL_SCANCODE_D]);
         result.dy=(k[SDL_SCANCODE_DOWN]||k[SDL_SCANCODE_S])-(k[SDL_SCANCODE_UP]||k[SDL_SCANCODE_W]);
         result.held=(k[SDL_SCANCODE_E]||k[SDL_SCANCODE_PERIOD])-(k[SDL_SCANCODE_Q]||k[SDL_SCANCODE_COMMA]);
+        result.pad=controllers.sample();
+        if(desktopInput) usingPad=false;
+        else if(result.pad.active()) usingPad=true;
+        result.usingPad=usingPad;
         result.x*=std::max(1.f,w/(1.6f*h));result.y*=std::max(1.f,h*1.6f/w);
         result.panX*=std::max(1.f,w/(1.6f*h));result.panY*=std::max(1.f,h*1.6f/w);
         if(std::abs(result.x)>1 || std::abs(result.y)>1) result.click=result.remove=result.rotate=false;
