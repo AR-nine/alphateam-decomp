@@ -35,6 +35,7 @@ class Mission {
     float supportedWalk(const Instance&,const Instance&) const;
     std::vector<unsigned> tools;
     std::vector<Walker> walkers;
+    std::vector<unsigned> prisoners;
     std::vector<std::array<unsigned,4>> edges;
     struct Fall {
         unsigned id,start;

@@ -15,6 +15,23 @@ int main(){
         for(unsigned i=0;i<world.count;++i) actors.emplace_back(world.actors[i]);
         return Mission(world,actors);
     };
+    for(bool linked:{false,true}){
+        auto rescue=load(
+            "OG0048;cage;0;0;0;0;0;0;1;S;Tagname;cell;\n"
+            ":7:T0013;prisoner;0;0;68;0;0;0;1;S;Solver;x;\n"
+            "OG0019B;plate;0;-120;0;0;0;0;1;S;Activate;gate;\n"
+            "T0011;helper;200;200;0;0;0;0;1;\n"
+            "OG0002B;release;200;0;0;0;0;0;1;S;Activate;"+std::string(linked?"cell":"other")+";\n");
+        rescue.run();
+        for(int t=0;t<120;++t){
+            rescue.tick();
+            if(!world.actors[0].active) CHECK(actors[1].y==0 && actors[1].z==68);
+        }
+        CHECK(world.actors[4].active && world.actors[0].active==linked);
+        CHECK(world.actors[2].active==linked);
+        rescue.reset();
+        CHECK(!world.actors[0].active && actors[1].z==68);
+    }
     auto panels=load(
         "T0011;runner;0;100;0;0;0;0;1;S;Solver;x;\n"
         "OG0019B;a;0;0;0;0;0;0;1;S;Activate;gate;\n"

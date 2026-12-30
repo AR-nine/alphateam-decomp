@@ -327,7 +327,7 @@ Instance Mission::displayed(unsigned id) const {
 }
 void Mission::reset(){
     phase=Phase::Planning;
-    walkers.clear();falls.clear();collisions.clear();shocks.clear();
+    walkers.clear();prisoners.clear();falls.clear();collisions.clear();shocks.clear();
     bursts.clear();beams.clear();impacts.clear();bombs.clear();
     events=0;remote.fill(false);operatorId.fill(512);
     objects=layout;
@@ -560,7 +560,21 @@ float Mission::supportedWalk(const Instance& a,const Instance& b) const {
     if(spans.empty() || spans.front().first>0) return 0;
     float end=0;
     for(auto [lo,hi]:spans){
-        if(lo>end) break;
+        if(lo>end){
+            // The train roof consists of separate cars with short couplings.
+            // Bridge only those seams, never open space beside the train.
+            float x=a.x+(b.x-a.x)*(lo+end)*.5f,y=a.y+(b.y-a.y)*(lo+end)*.5f;
+            bool coupling=false;
+            if((lo-end)*std::hypot(b.x-a.x,b.y-a.y)<=31){
+                for(auto& car:layout){
+                    if(car.kind!="OG0049" || !car.visible || std::abs(car.z+216-a.z)>1) continue;
+                    float dx=x-car.x,dy=y-car.y;
+                    if(direction(car)%2) std::swap(dx,dy);
+                    if(std::abs(dx)<=60 && std::abs(dy)<=825) coupling=true;
+                }
+            }
+            if(!coupling) break;
+        }
         end=std::max(end,hi);
     }
     return end;
@@ -618,7 +632,18 @@ void Mission::aim(Walker& w,unsigned target){
     auto& a=objects[w.id];auto& b=layout[target];
     w.target=target;w.travel=0;
     w.x=a.x;w.y=a.y;w.z=a.z;
+    // Running up the sloped face of the wedge provides a takeoff.
+    if(layout[w.node].kind=="U0164" && direction(layout[w.node])==(w.heading^2)){
+        w.jump=true;
+        emit(Cue::Jump);
+    }
     w.supported=w.jump?1.f:supportedWalk(a,b);
+    // An energized receiver across a gap is the beam's destination,
+    // not a second control the operator needs to reach on foot.
+    if(w.supported<1 && terminal(b.kind) && world.actors[target].active){
+        w.stopped=true;
+        return;
+    }
     w.corner=false;
     // Only the automatic trip to an already opened exit can turn without
     // a vector. Try a supported right-angle path instead of cutting a corner.
@@ -635,7 +660,8 @@ void Mission::aim(Walker& w,unsigned target){
     }
     // A pusher or booster propels its passenger off the edge.
     auto& source=layout[w.node];
-    bool pushed=(source.kind=="U0026" || source.kind=="U0184") && w.heading==direction(source);
+    bool pushed=(source.kind=="U0026" && w.heading==direction(source)) ||
+                (source.kind=="U0184" && w.heading%2==direction(source)%2);
     if(w.supported<1 && pushed){
         w.jump=true;
         w.supported=1;
@@ -697,6 +723,19 @@ void Mission::aim(Walker& w,unsigned target){
         }while(height>b.z);
         if(!landed) break;
     }
+    if(edge<1 && world.actors[target].goal && world.actors[target].active &&
+       std::abs(a.x-b.x)>1 && std::abs(a.y-b.y)>1){
+        auto corner=a;
+        for(int axis:{0,1}){
+            corner.x=axis?a.x:b.x;corner.y=axis?b.y:a.y;
+            if(supportedWalk(a,corner)<1) continue;
+            w.drops.clear();
+            w.corner=true;w.viaX=corner.x;w.viaY=corner.y;w.supported=1;
+            w.distance=std::hypot(corner.x-a.x,corner.y-a.y);
+            w.duration=std::max(1u,unsigned(std::ceil(w.distance/speed)));
+            return;
+        }
+    }
     w.supported=edge;
     w.threshold=edge<1 && world.actors[target].goal && world.actors[target].active &&
         (1-edge)*w.distance<=12;
@@ -706,6 +745,7 @@ void Mission::aim(Walker& w,unsigned target){
 std::array<float,4> Mission::path(const Walker& w,float t) const {
     auto& b=layout[w.target];
     float xy=t,z=w.supported<1?0.f:t,climb=-1;
+    if(w.corner) z=0;
     if(w.ramp>=0) z=std::max(0.f,(t-w.ramp)/(1-w.ramp));
     float level=w.z;
     for(auto [start,end,height]:w.drops){
@@ -748,12 +788,16 @@ void Mission::run(){
                              layout[i].kind[4]>='1' && layout[i].kind[4]<='6';
         if(!passenger && !specialistActor && !world.actors[i].solver && !world.actors[i].mobile) continue;
         if(!layout[i].visible) continue;
+        if(parent<world.count && layout[parent].kind=="OG0048"){
+            prisoners.push_back(i);
+            continue;
+        }
         auto& w=walkers.emplace_back(i,direction(layout[i]));
         if(passenger) w.carrier=parent;
         else aim(w,edges[i][w.heading]);
     }
-    phase=walkers.empty()?Phase::Blocked:Phase::Running;
-    if(walkers.empty()) emit(Cue::Fail);
+    phase=walkers.empty() && prisoners.empty()?Phase::Blocked:Phase::Running;
+    if(phase==Phase::Blocked) emit(Cue::Fail);
 }
 void Mission::advance(Walker& w){
     auto& a=objects[w.id];
@@ -836,7 +880,7 @@ void Mission::advance(Walker& w){
         a.playback={Motion::Press,15-w.wait};
         if(a.kind=="T0016" && b.kind=="U0078") a.playback={Motion::Gadget,(15-w.wait)*100/14};
         if(--w.wait==0){
-            bool assigned=false;
+            bool assigned=!prisoners.empty();
             for(auto& agent:walkers) assigned|=world.actors[agent.id].solver;
             for(unsigned i=0;i<world.count;++i){
                 if((world.actors[w.id].solver || !assigned) && world.actors[i].goal && world.actors[i].active){
@@ -853,7 +897,7 @@ void Mission::advance(Walker& w){
                     bool reserved=false;
                     for(auto& peer:walkers)
                         if(!peer.stopped && peer.id!=w.id && peer.target==j) reserved=true;
-                    if(!reserved){w.heading=side;aim(w,j);return;}
+                    if(!reserved && supportedWalk(a,layout[j])==1){w.heading=side;aim(w,j);return;}
                 }
             }
             if(edges[w.node][w.heading]==world.count && (b.kind=="U0045" || b.kind=="U0175") &&
@@ -877,7 +921,7 @@ void Mission::advance(Walker& w){
     float t=float(++w.travel)/w.duration;
     if(t>w.supported){
         a.playback={};
-        if(w.threshold && goal && open()){phase=Phase::Complete;emit(Cue::Victory);}
+        if(w.threshold && goal && open() && prisoners.empty()){phase=Phase::Complete;emit(Cue::Victory);}
         else if(w.wall) collide(w);
         else if(a.kind.rfind("T001",0)==0){
             float dx=(w.corner?w.viaX:b.x)-w.x,dy=(w.corner?w.viaY:b.y)-w.y;
@@ -917,6 +961,7 @@ void Mission::advance(Walker& w){
     if(!w.jump && !falling && world.ticks%12==0) emit(Cue::Step);
     if(w.travel<w.duration) return;
     if(w.corner){aim(w,w.target);return;}
+    if(goal && !prisoners.empty()){w.stopped=true;return;}
     if(goal){phase=Phase::Complete;emit(Cue::Victory);return;}
     bool airborne=w.jump;
     w.launch=b.kind=="U0027"?Motion::Launch:Motion::Jump;
@@ -950,8 +995,22 @@ void Mission::advance(Walker& w){
         }
         w.stopped=true;return;
     }
-    if(b.kind=="U0022") w.heading=direction(b);
-    if((b.kind=="U0026" && !world.actors[w.node].active) || b.kind=="U0184" || b.kind=="U0038") w.heading=direction(b);
+    if(b.kind=="U0022"){
+        w.heading=direction(b);
+        // The seated passenger flies over floor vectors on ejection.
+        if(world.actors[w.id].parent==w.node){
+            unsigned hit=world.count;
+            float nearest=800;
+            for(unsigned i=0;i<world.count;++i){
+                auto& pad=layout[i];
+                if(!pad.visible || !contact(pad.kind) || arrow(pad.kind) || std::abs(pad.z-b.z)>1) continue;
+                float d=along(b,pad,w.heading,18);
+                if(d>0 && d<nearest){hit=i;nearest=d;}
+            }
+            if(hit<world.count){aim(w,hit);return;}
+        }
+    }
+    if(((b.kind=="U0026" || b.kind=="U0184") && !world.actors[w.node].active) || b.kind=="U0038") w.heading=direction(b);
     // Preserve the incoming lane when landing on the side of a wide seesaw.
     if((b.kind=="U0206" || b.kind=="U0027") && edges[w.node][w.heading]==world.count &&
        direction(b)%2!=w.heading%2 && w.z>b.z+76){
@@ -1149,6 +1208,16 @@ void Mission::mechanisms(){
     }
 }
 void Mission::simulate(){
+    // A cell occupant is scenery until its own receiver fires. Spawn before
+    // reservations so the first released step participates in collisions.
+    for(auto it=prisoners.begin();it!=prisoners.end();){
+        unsigned id=*it,cell=world.actors[id].parent;
+        if(!world.actors[cell].active){++it;continue;}
+        objects[id].z=layout[cell].z;
+        auto& w=walkers.emplace_back(id,direction(layout[id]));
+        aim(w,edges[id][w.heading]);
+        it=prisoners.erase(it);
+    }
     // Reserve destinations from a common tick snapshot before any contact fires.
     struct Move {float x,y,z;bool wait=false;};
     std::vector<Move> moves;
@@ -1234,7 +1303,7 @@ void Mission::simulate(){
         moving|=!w.stopped;
     }
     for(auto& impact:impacts) moving|=impact.remaining!=0;
-    for(unsigned i=0;i<world.count;++i) if(world.actors[i].goal && remoteExit(i)){
+    for(unsigned i=0;i<world.count;++i) if(prisoners.empty() && world.actors[i].goal && remoteExit(i)){
         if(world.actors[i].age>=30 && phase==Phase::Running){phase=Phase::Complete;emit(Cue::Victory);}
         moving=true;
     }
@@ -1242,6 +1311,13 @@ void Mission::simulate(){
     for(unsigned j=0;j<world.linkCount;++j){
         auto& link=world.links[j];
         moving|=link.progress && link.progress<link.size;
+    }
+    // Losing a runner cannot be undone by a later signal from a teammate.
+    if(!falls.empty() && !world.training){
+        phase=Phase::Blocked;
+        consume(Cue::Victory);
+        emit(Cue::Fail);
+        return;
     }
     if(!moving && world.training && phase==Phase::Running){
         reset();emit(Cue::Invalid);return;
@@ -1277,7 +1353,7 @@ void Mission::tick(){
         if(!a.age && (kind=="U0206" || kind=="U0027" || kind=="U0038" || kind=="U0075" || kind=="U0017")) launch(i);
         if(a.goal){
             // OG9998 marks a scripted objective, not a walk-through door.
-            if(phase==Phase::Running && layout[i].kind=="OG9998"){
+            if(phase==Phase::Running && prisoners.empty() && layout[i].kind=="OG9998"){
                 phase=Phase::Complete;emit(Cue::Victory);return;
             }
             if(!a.age) emit(Cue::Door);
