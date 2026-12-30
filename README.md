@@ -6,11 +6,17 @@ An independent C++17 project exploring the formats and runtime of **LEGO Alpha T
 
 ## Iteration 7
 
-The campaign regression now completes **33 of 51** missions with the supplied layouts, up from 20. The 111 PUZ entries also include variants and non-campaign scenes. See the [report](ITERATION_7_REPORT.md) for remaining failures.
+The campaign regression now completes **39 of 51** missions with the supplied layouts, up from 20. The 111 PUZ entries also include variants and non-campaign scenes. See the [report](ITERATION_7_REPORT.md) for remaining failures.
 
 Start `alpha` without a mission to play the intro and enter HQ. Passing a PUZ name opens it directly. F3 toggles diagnostic links. Esc opens the mission browser. A star marks a completed campaign mission. Next Mission skips presets and returns to HQ after the finale.
 
-Settings controls master volume (left/right in 5% steps), effects and RU/EN interface language. M toggles background music. Mission text follows the installed localization. A first clear earns one star. Replays, training, presets and automated runs cannot increase the score. The game writes `profile.dat` in SDL's user preference directory, typically `%APPDATA%/alphateam-decomp/campaign/` on Windows. It stores progress and preferences, not a mid-mission snapshot.
+Settings controls master volume (left/right in 5% steps), effects and RU/EN interface language. M toggles background music. Mission text follows the installed localization. A first clear earns one star. Replays, training, presets and automated runs cannot increase the score. The game writes `save.json` in SDL's user preference directory, typically `%APPDATA%/alphateam-decomp/campaign/` on Windows. It stores progress and preferences, not a mid-mission snapshot.
+
+On first launch the game migrates a valid legacy `profile.dat` if `save.json` is missing. The old file is retained. Corrupt or unsupported data disables saving for that session.
+
+### Training
+
+Click Start Mission, then press Space in M0010 to follow the four fixed arrows. For M0020–M0040 hover over each device in order and press L at each port. Link the switch to the lift, the motor to the laser, then in the final lesson the winch through the pulley to the seesaw. Press Space once the connection is ready. C cancels an unfinished connection. These four lessons do not contribute to the 51 campaign stars.
 
 ### Streaming intro
 
