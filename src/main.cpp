@@ -1,4 +1,4 @@
-#include "engine/scene.hpp"
+#include "engine/m1010.hpp"
 #include "hal/host.hpp"
 #include <chrono>
 #include <algorithm>
@@ -42,15 +42,51 @@ int main(int argc,char** argv) try {
         if(obj.visible) scene.load(obj.kind);
     }
     std::printf("textures=%zu\n",scene.textureCount());
-    if(headless) world.signal("panel");
+    std::unique_ptr<engine::Mission> mission;
+    std::array<hal::Bytes,unsigned(engine::Cue::Count)> samples{};
+    auto levelBytes=hal::Bytes{reinterpret_cast<const uint8_t*>(levelName),uint32_t(std::strlen(levelName))};
+    if(hal::equal(levelBytes,"M1010.PUZ") || hal::equal(levelBytes,"M1010_SOLVED.PUZ")){
+        mission=std::make_unique<engine::Mission>(world,objects);
+        for(unsigned i=0;i<samples.size();++i){
+            auto name=engine::soundName(engine::Cue(i));
+            samples[i]=resources.get("Audio.pac",name);
+            if(!samples[i]) throw std::runtime_error(name);
+        }
+    }
+    const bool automatic=headless || smoke;
     using Clock=std::chrono::steady_clock;
     auto start=Clock::now();
     float cx=0,cy=-.19f,zoom=1.09f;
-    while(!(headless || smoke) || world.ticks<300){
+    std::string lastTitle;
+    while(!automatic || world.ticks<300){
         if(host){
             auto input=host->poll();
             if(input.quit) break;
-            if(input.activate) world.signal("panel");
+            if(mission){
+                if(input.reset) mission->reset();
+                if(input.click){
+                    auto view=engine::camera(cx,cy,zoom);
+                    float best=1e6f;
+                    unsigned pick=world.count;
+                    for(unsigned i=0;i<world.count;++i){
+                        if(!mission->editable(i)) continue;
+                        const auto& o=objects[i];
+                        float z=o.z+(i==mission->panelIndex()?20:4);
+                        float dx=(view[0]*o.x+view[4]*o.y+view[8]*z+cx-input.x)*1.6f;
+                        float dy=view[1]*o.x+view[5]*o.y+view[9]*z+cy-input.y;
+                        float radius=.069f*zoom;
+                        if(dx*dx+dy*dy<best && dx*dx+dy*dy<radius*radius){
+                            best=dx*dx+dy*dy;
+                            pick=i;
+                        }
+                    }
+                    if(pick<world.count) mission->select(pick);
+                }
+                if(input.activate){
+                    if(mission->state()==engine::Phase::Planning) mission->run();
+                    else mission->reset();
+                }
+            }
             float nextZoom=std::clamp(zoom+.16f*input.zoom,.75f,4.0f);
             cx*=nextZoom/zoom;
             cy*=nextZoom/zoom;
@@ -58,20 +94,47 @@ int main(int argc,char** argv) try {
             cx+=input.dx*.02f;
             cy+=input.dy*.02f;
         }
-        world.tick();
+        if(mission){
+            if(automatic){
+                if(world.ticks==0) mission->select(mission->panelIndex());
+                if(world.ticks==3 && hal::equal(levelBytes,"M1010.PUZ")) mission->select(mission->secondTile());
+                if(world.ticks==12) mission->run();
+            }
+            mission->tick();
+            for(unsigned i=0;i<samples.size();++i){
+                auto cue=engine::Cue(i);
+                if(!mission->consume(cue)) continue;
+                bool played=host && host->play(samples[i]);
+                std::printf("tick=%u cue=%s audio=%s\n",unsigned(world.ticks),engine::soundName(cue),
+                            headless?"headless":played?"ok":"unavailable");
+            }
+        } else world.tick();
         if(host){
+            if(mission){
+                std::string status=std::string("Alpha | ")+levelName+" | ";
+                switch(mission->state()){
+                    case engine::Phase::Planning:status+="Plan: click arrows to rotate | Space: run";break;
+                    case engine::Phase::Running:status+="Running | R: stop";break;
+                    case engine::Phase::Blocked:status+="Wrong direction | R: plan again";break;
+                    case engine::Phase::Complete:status+="Complete | R: replay";break;
+                }
+                if(status!=lastTitle){host->title(status.c_str());lastTitle=status;}
+            }
             host->begin(engine::camera(cx,cy,zoom));
             for(unsigned i=0;i<world.count;++i){
                 const auto& obj=objects[i];
                 if(obj.visible) scene.draw(obj.kind,obj.matrix(),world.actors[i].active?.7f:0);
             }
-            if(smoke && world.ticks==60) host->capture("frame.bmp");
+            if(smoke && world.ticks==1) host->capture("frame.bmp");
+            if(smoke && world.ticks==270) host->capture("finish.bmp");
             host->present();
         }
         std::this_thread::sleep_until(start+std::chrono::nanoseconds(world.ticks*1000000000LL/60));
     }
-    std::printf("ticks=%u goal=%d\n",unsigned(world.ticks),int(world.solved));
-    return (smoke && world.ticks!=300) || (headless && argc<=first+1 && !world.solved)?2:0;
+    bool complete=mission && mission->state()==engine::Phase::Complete;
+    std::printf("ticks=%u door=%d complete=%d elapsed=%.3f\n",unsigned(world.ticks),
+                int(mission && mission->open()),int(complete),std::chrono::duration<double>(Clock::now()-start).count());
+    return automatic && (world.ticks!=300 || (mission && !complete)) ? 2:0;
 } catch(const std::exception& e){
     std::fprintf(stderr,"%s\n",e.what());
     return 1;

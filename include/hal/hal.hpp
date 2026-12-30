@@ -11,11 +11,12 @@ struct IFileSystem {
     protected: ~IFileSystem()=default;
 };
 struct IWindow {
+    virtual void title(const char* text)=0;
     virtual void present()=0;
     virtual void capture(const char* path)=0;
     virtual ~IWindow()=default;
 };
-struct Input { bool quit, activate; int dx,dy,zoom; };
+struct Input { bool quit,activate,reset,click; int dx,dy,zoom; float x,y; };
 struct IInput {
     virtual Input poll()=0;
     virtual ~IInput()=default;

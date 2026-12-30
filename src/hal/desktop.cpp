@@ -8,6 +8,7 @@
 #include <SDL.h>
 #include <SDL_opengl.h>
 #include <algorithm>
+#include <map>
 #include <SDL_mixer.h>
 #if defined(_WIN32) && !defined(_WIN64)
 #define GL_CALL __stdcall
@@ -156,7 +157,7 @@ class Desktop final: public Host {
     SDL_GameController* pad=nullptr;
     void* context=nullptr;
     std::unique_ptr<GL> gl;
-    Mix_Chunk* chunk=nullptr;
+    std::map<const uint8_t*,Mix_Chunk*> sounds;
     bool sound=false;
 public:
     void init(const char* levelName){
@@ -183,7 +184,7 @@ public:
     ~Desktop() override {
         if(sound){
             Mix_HaltChannel(-1);
-            if(chunk) Mix_FreeChunk(chunk);
+            for(auto& entry:sounds) Mix_FreeChunk(entry.second);
             Mix_CloseAudio();
         }
         if(pad) SDL_GameControllerClose(pad);
@@ -192,6 +193,7 @@ public:
         if(window) SDL_DestroyWindow(window);
         SDL_Quit();
     }
+    void title(const char* text) override { SDL_SetWindowTitle(window,text); }
     Input poll() override {
         Input result{};
         SDL_Event event{};
@@ -200,10 +202,16 @@ public:
             if(event.type==SDL_QUIT) result.quit=true;
             if(event.type==SDL_KEYDOWN && !event.key.repeat){
                 if(event.key.keysym.sym==SDLK_ESCAPE) result.quit=true;
-                if(event.key.keysym.sym==SDLK_SPACE) result.activate=true;
+                if(event.key.keysym.sym==SDLK_SPACE || event.key.keysym.sym==SDLK_RETURN) result.activate=true;
+                if(event.key.keysym.sym==SDLK_r) result.reset=true;
             }
-            if(event.type==SDL_MOUSEBUTTONDOWN && event.button.button==SDL_BUTTON_LEFT)
-                result.activate=true;
+            if(event.type==SDL_MOUSEBUTTONDOWN && event.button.button==SDL_BUTTON_LEFT){
+                int w,h;
+                SDL_GetWindowSize(window,&w,&h);
+                result.click=true;
+                result.x=2.f*event.button.x/w-1;
+                result.y=1-2.f*event.button.y/h;
+            }
             if(event.type==SDL_CONTROLLERBUTTONDOWN && event.cbutton.button==SDL_CONTROLLER_BUTTON_A)
                 result.activate=true;
         }
@@ -215,11 +223,12 @@ public:
     bool play(Bytes b) override {
         if(!sound || b.size<=18 || word(b.data)!=0x10001 || word(b.data+4)!=22050 ||
            word(b.data+12)!=0x100002 || b.size%2) return false;
-        if(chunk){ Mix_HaltChannel(0); Mix_FreeChunk(chunk); }
-        chunk=Mix_QuickLoad_RAW(const_cast<uint8_t*>(b.data+18),b.size-18);
-        return chunk && Mix_PlayChannelTimed(0,chunk,0,-1)>=0;
+        // The disk cache owns the PCM storage for the entire host lifetime.
+        auto& chunk=sounds[b.data];
+        if(!chunk) chunk=Mix_QuickLoad_RAW(const_cast<uint8_t*>(b.data+18),b.size-18);
+        return chunk && Mix_PlayChannelTimed(-1,chunk,0,-1)>=0;
     }
-unsigned texture(const Image& image) override {return gl->texture(image);}
+    unsigned texture(const Image& image) override {return gl->texture(image);}
     unsigned geometry(const std::vector<Vertex>& v) override {return gl->geometry(v);}
     void begin(const Matrix& view) override {
         glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
