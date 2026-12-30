@@ -15,6 +15,16 @@ int main(){
         for(unsigned i=0;i<world.count;++i) actors.emplace_back(world.actors[i]);
         return Mission(world,actors);
     };
+    auto pad=load(
+        "T0011;pusher;0;100;0;0;0;0;1;F;Momentum;10;\n"
+        "U0057;pad;0;0;0;0;0;0;1;S;Cpnd;;\n"
+        ":0:T0013;rider;0;0;0;0;0;0;1;S;Solver;x;\n"
+        "OG0057;wall;0;-60;0;0;0;0;1;\n"
+        "OG0019B;button;0;-120;0;0;0;0;1;S;Activate;door;\n"
+        "OG0019A;exit;0;-180;0;0;0;0;1;S;Goal;x;S;Tagname;door;\n");
+    pad.run();
+    for(int i=0;i<160;++i) pad.tick();
+    CHECK(pad.state()==Phase::Complete && !actors[3].visible);
     auto objective=load(
         "T0011;a;0;0;0;0;0;0;1;S;Solver;x;\n"
         "OG0019B;press;0;-100;0;0;0;0;1;S;Activate;end;\n"

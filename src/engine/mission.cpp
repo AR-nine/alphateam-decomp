@@ -247,7 +247,7 @@ void Mission::build(){
                 float reach=(spring(a.kind) || a.kind=="U0188" || a.kind=="U0186" || a.kind=="U0209")?432:((a.kind=="U0164" || b.kind=="U0164")?180:76);
                 // A seesaw pivot is 60 units from the end struck by a jumper.
                 bool rocker=b.kind=="U0206" || b.kind=="U0027";
-                float delta=along(a,b,d,rocker && spring(a.kind)?66:18);
+                float delta=along(a,b,d,rocker && (spring(a.kind) || arrow(a.kind))?66:18);
                 if(delta<=1 || delta>=best) continue;
                 if(b.z-a.z>reach && b.z-a.z<=180){
                     for(auto& ladder:layout){
@@ -265,7 +265,7 @@ void Mission::build(){
                     }
                     if(landing) continue;
                 }
-                if(b.z-a.z>reach || a.z-b.z>std::max(reach,arrow(b.kind)?216.f:180.f)) continue;
+                if(b.z-a.z>reach || a.z-b.z>std::max(reach,arrow(b.kind) || rocker?216.f:180.f)) continue;
                 if(delta>1 && delta<best){edges[i][d]=j;best=delta;}
             }
         }
@@ -348,7 +348,7 @@ void Mission::advance(Walker& w){
             if(++w.stalled>=480) w.stopped=true;
             return;
         }
-        w.carrier=512;w.stalled=0;w.jump=true;
+        w.carrier=512;w.stalled=0;w.jump=layout[id].kind!="U0057";
         unsigned next=edges[w.id][w.heading];
         if(next==world.count || next==id) next=edges[id][w.heading];
         if(next==world.count && world.actors[w.id].solver){
@@ -411,8 +411,13 @@ void Mission::advance(Walker& w){
         }
         w.stopped=true;return;
     }
-    if(b.kind=="U0026" || b.kind=="U0184" || b.kind=="U0038") w.heading=direction(b);
+    if((b.kind=="U0026" && !world.actors[w.node].active) || b.kind=="U0184" || b.kind=="U0038") w.heading=direction(b);
     if(b.kind=="U0057"){
+        // A head-on push releases the passenger and sends the pusher back.
+        for(auto& other:walkers) if(other.carrier==w.node && w.heading==direction(b)){
+            w.heading^=2;
+            break;
+        }
         for(auto& other:walkers) if(other.id!=w.id && other.stopped &&
             std::hypot(objects[other.id].x-a.x,objects[other.id].y-a.y)<90){
             other.stopped=false;other.heading=direction(b);
@@ -495,6 +500,8 @@ void Mission::simulate(){
     }
     for(size_t i=0;i<moves.size();++i) for(size_t j=i+1;j<moves.size();++j){
         auto& p=moves[i];auto& q=moves[j];
+        // Reaching a launch pad is what frees its rider, not a collision.
+        if(walkers[i].carrier==walkers[j].target || walkers[j].carrier==walkers[i].target) continue;
         if(std::abs(p.z-q.z)>39 || std::hypot(p.x-q.x,p.y-q.y)>=26) continue;
         auto& a=objects[walkers[i].id];auto& b=objects[walkers[j].id];
         if(std::hypot(p.x-q.x,p.y-q.y)>std::hypot(a.x-b.x,a.y-b.y)) continue;
