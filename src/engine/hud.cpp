@@ -5,7 +5,7 @@
 #include <stdexcept>
 namespace engine {
 namespace {
-constexpr unsigned ink=0x0c1e30,white=0xf4f8fc,muted=0xa8c2d6,cyan=0x4ce4d4,gold=0xffd356,red=0xff735d;
+constexpr unsigned ink=0x10141a,white=0xf4f8fc,muted=0xa8c2d6,cyan=0x55e6ff,gold=0xffce18,red=0xff735d;
 void quad(std::vector<Vertex>& list,float x,float y,float w,float h,unsigned rgb,
           float u=0,float v=0,float du=0,float dv=0,float alpha=1){
     for(int corner:{0,1,3,3,2,0}){
@@ -50,11 +50,31 @@ Hud::Hud(Resources assets,hal::IRenderer& r):renderer(r),font(assets.get("Etc.pa
     auto image=hal::decodeTga(assets.get("Etc.pac","ARIAL_0.TGA"),-1);
     if(image.width!=256 || image.height!=256) throw std::runtime_error("Unexpected glyph atlas");
     atlas=r.texture(image);
+    auto gui=assets.get("Etc.pac","GUI.TGA");
+    if(gui) art["GUI.TGA"]=r.texture(hal::decodeTga(gui));
     auto page=assets.get("Etc.pac","ARIAL_1.TGA");
     second=page?r.texture(hal::decodeTga(page,-1)):atlas;
     auto strings=assets.get("Locale_en.pac","SPACES_EN.TXT");
     if(strings) locale.assign(reinterpret_cast<const char*>(strings.data),strings.size);
 
+}
+// GUI.TGA has a horizontal row of four lamps and a vertical steel rail.
+// Inset the UVs to avoid sampling adjacent sprites with linear filtering.
+void Hud::tile(float x,float y,float w,float h,float u,float v,float a,float b){
+    if(art["GUI.TGA"]) quad(skin,x,y,w,h,white,(u+.5f)/256,(v+.5f)/256,(a-1)/256,(b-1)/256);
+}
+void Hud::plate(float x,float y,float w,float h,bool active){
+    quad(panels,x,y,w,h,0x08090b);
+    quad(panels,x+1,y+1,w-3,h-3,active?0xffef94:0x98a3a8);
+    quad(panels,x+3,y+3,w-6,h-6,active?gold:0x303840);
+    quad(panels,x+3,y+h/2,w-6,h/2-3,active?0xf8b308:0x1b2027);
+    quad(panels,x+4,y+h-4,w-8,1,active?0xad6802:0x46505b);
+    for(float u:{x+2,x+w-5}) quad(panels,u,y+2,3,3,ink);
+}
+void Hud::chrome(){
+    renderer.overlay(0,panels);
+    if(!skin.empty()) renderer.overlay(art.at("GUI.TGA"),skin);
+    skin.clear();
 }
 void Hud::text(float x,float baseline,float height,unsigned color,const std::string& s){
     float k=height/30;
@@ -87,8 +107,9 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
     for(int i=0;i<5;++i){
         float x=166+160*i;
         bool disabled=i==2 && plan;
-        quad(panels,x,6,154,36,disabled?0x152b3e:hot==i?gold:i?0x26506a:cyan);
-        text(x+14,30,15,disabled?muted:hot==i || !i?ink:white,ru?cp1251(ruButtons[i]):enButtons[i]);
+        plate(x,5,154,38,hot==i);
+        if(!i) tile(x+3,7,34,34,plan?69:131,1,62,62);
+        text(x+40,30,14,disabled?muted:hot==i?ink:white,ru?cp1251(ruButtons[i]):enButtons[i]);
     }
     quad(panels,980,10,156,27,accent);
     text(1001,30,15,ink,ru?cp1251(localizedStates[unsigned(phase)]):states[unsigned(phase)]);
@@ -104,7 +125,11 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
         text(32,91,16,gold,tip);
     }
     auto& tools=m.inventory();
-    quad(panels,0,614,1152,106,ink,0,0,0,0,.96f);
+    quad(panels,0,614,1152,34,ink);
+    quad(panels,0,614,1152,2,gold);
+    float rack=std::max(1,std::min(9,int(tools.size())-box.first()))*128.f;
+    quad(panels,0,648,tools.empty()?350:rack,72,ink);
+    tile(0,646,6,74,4,74,17,178);
     text(16,637,14,cyan,(ru?cp1251(u8"ГАДЖЕТЫ   "):"TOOLBOX   ")+std::to_string(tools.size()));
     if(tools.size()>Toolbox::perPage && plan) text(145,636,12,gold,ru?cp1251(u8"ДАЛЬШЕ"):"NEXT");
     if(box.invalid) text(214,637,13,red,ru?cp1251(u8"ВЫБЕРИТЕ ДРУГУЮ ПОЗИЦИЮ ИЛИ РАЗЪЕМ"):"INVALID TARGET   /   TRY ANOTHER POSITION OR PORT");
@@ -113,7 +138,7 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
     if(plan){
         for(int i=0;i<3;++i){
             float x=808+112*i;
-            quad(panels,x,617,108,28,box.linkMode && !i?gold:0x26506a);
+            plate(x,617,108,28,box.linkMode && !i);
             text(x+9,637,13,box.linkMode && !i?ink:white,ru?cp1251(i==0?"L  СВЯЗЬ":i==1?"P  СМЕНА":"C  ОТМЕНА"):(i==0?"L  LINK":i==1?"P  FLIP":"C  CANCEL"));
         }
     } else text(214,637,13,muted,ru?cp1251("TAB   СЛЕДУЮЩИЙ АГЕНТ"):"TAB   NEXT AGENT");
@@ -121,8 +146,8 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
         auto& item=objects[tools[i]];
         float x=128*(i-box.first())+5;
         bool chosen=i==box.selected;
-        quad(panels,x,648,118,65,chosen?gold:0x203b52);
-        quad(panels,x,648,118,3,chosen?white:item.visible?cyan:muted);
+        plate(x,648,118,65,chosen);
+        quad(panels,x+5,651,108,3,chosen?white:item.visible?cyan:muted);
         int count=0;
         for(auto id:tools) if(!objects[id].visible && objects[id].kind==item.kind) ++count;
         auto color=chosen?ink:white;
@@ -164,7 +189,17 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
         }
     }
     if(tools.empty()) text(16,690,15,muted,ru?cp1251(u8"НЕТ ПЕРЕНОСНЫХ ГАДЖЕТОВ"):"NO MOVABLE GADGETS");
-    renderer.overlay(0,panels);
+    chrome();
+    const char* icons[]={"","ROTATECCW","NEXT_CAM","ICAM","MENU"};
+    for(int i=1;i<5;++i){
+        std::string key=icons[i];
+        if(hot==i && assets.get("Etc.pac",(key+"_ROLL.TGA").c_str())) key+="_ROLL";
+        picture(key+".TGA",173+i*160,10,28,28);
+    }
+    for(int i=box.first();i<std::min(int(tools.size()),box.first()+Toolbox::perPage);++i){
+        auto key=objects[tools[i]].kind+(m.negative(tools[i])?"_B.TGA":"_A.TGA");
+        if(assets.get("Etc.pac",key.c_str())) picture(key,40+128*(i-box.first()),680,30,30);
+    }
     flush();
 }
 void Hud::marker(const Toolbox& box,const Matrix& view){
@@ -218,6 +253,8 @@ void Hud::menu(const Menu& m,bool muted){
     panels.clear();letters.clear();
     quad(panels,0,0,1152,720,0x020b14,0,0,0,0,.68f);
     quad(panels,222,64,708,594,ink);
+    tile(222,69,18,589,4,74,18,178);
+    tile(925,69,9,589,82,74,15,178);
     if(!m.matches.empty()) quad(panels,930,154,214,350,0x142e44);
     quad(panels,222,64,708,5,gold);
     bool ru=profile && profile->russian;
@@ -227,7 +264,7 @@ void Hud::menu(const Menu& m,bool muted){
     for(int i=0;i<6;++i){
         bool active=m.episode==i;
         float x=246+110*i;
-        quad(panels,x,151,106,49,active?gold:0x203b52);
+        plate(x,151,106,49,active);
         std::string title=i==0?(ru?cp1251("ВСЕ МИССИИ"):"ALL MISSIONS"):
             i==5?(ru?cp1251("ОБУЧЕНИЕ"):"TRAINING"):(ru?cp1251("ЭПИЗОД "):"EPISODE ")+std::to_string(i);
         text(x+7,171,13,active?ink:white,title);
@@ -267,10 +304,10 @@ void Hud::menu(const Menu& m,bool muted){
     text(818,562,14,cyan,ru?cp1251(u8"ДАЛЕЕ  >"):"NEXT  >");
     for(int i=0;i<3;++i){
         float x=246+i*220;
-        quad(panels,x,588,216,46,i?0x203b52:cyan);
+        plate(x,588,216,46,!i);
         text(x+23,618,14,i?white:ink,ru?cp1251(i==0?u8"ESC   НАЗАД":i==1?u8"R   ЗАНОВО":u8"ВЫХОД"):(i==0?"ESC   RESUME":i==1?"R   RESTART":"QUIT"));
     }
-    renderer.overlay(0,panels);
+    chrome();
     if(n) picture(m.levels[m.choice()].substr(0,5)+".TGA",946,204,182,182);
     if(n){
         auto puz=assets.get("Etc.pac",m.levels[m.choice()].c_str());
@@ -350,7 +387,9 @@ void Hud::panel(const Panel& panel,const std::string& level,bool silent,bool eff
     unsigned accent=state==Screen::Failure?red:gold;
     quad(panels,0,0,1152,720,0x020916,0,0,0,0,home?.14f:.74f);
     quad(panels,0,0,481,720,0x061523,0,0,0,0,.96f);
-    quad(panels,480,0,2,720,0x1c6875);
+    tile(453,0,29,720,4,74,18,178);
+    quad(panels,445,0,8,720,gold);
+    for(int y=0;y<720;y+=24) for(int i=0;i<8;++i) quad(panels,445+i,y+i,1,12,ink);
     quad(panels,66,316,350,2,0x254557);
     auto title=state==Screen::Headquarters?"HEADQUARTERS":state==Screen::Settings?"SETTINGS":
         state==Screen::Brief?"MISSION BRIEFING":state==Screen::Victory?"MISSION COMPLETE":"MISSION FAILED";
@@ -367,21 +406,24 @@ void Hud::panel(const Panel& panel,const std::string& level,bool silent,bool eff
     for(int i=0;i<int(labels.size());++i){
         bool on=panel.selected==i;
         float y=365+66*i;
-        quad(panels,66,y,350,54,on?accent:0x163449);
+        plate(66,y,350,54,on);
+        tile(70,y+4,46,46,on?193:7,1,61,61);
         quad(panels,66,y,4,54,on?white:0x2c6574);
-        text(89,y+35,19,on?ink:white,labels[i]);
+        paragraph(122,y+13,245,31,18,on?ink:white,labels[i]);
         text(374,y+35,18,on?ink:cyan,">");
     }
     text(66,682,13,muted,ru?cp1251(u8"СТРЕЛКИ   ВЫБОР     ENTER   ПРИНЯТЬ"):"UP / DOWN    SELECT      ENTER    CONFIRM");
     if(!home){
         quad(panels,536,92,562,536,ink);
-        quad(panels,536,92,562,4,cyan);
+        quad(panels,536,92,562,5,gold);
+        tile(536,97,18,531,4,74,18,178);
+        tile(1080,97,18,531,82,74,15,178);
         text(568,143,18,cyan,key);
         paragraph(568,152,500,64,22,white,localized(key,"name"));
         if(state==Screen::Brief) paragraph(782,224,290,188,16,muted,localized(key,"adventure load"));
         paragraph(568,432,498,178,18,white,localized(key,"goal"));
     }
-    renderer.overlay(0,panels);
+    chrome();
     picture("ALPHA TEAM.TGA",77,19,232,232);
     picture("LEGO LOGO.TGA",332,87,84,84);
     if(!home){

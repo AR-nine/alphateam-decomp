@@ -10,6 +10,10 @@ class Hud {
     std::string locale;
     std::map<std::string,unsigned> art;
     std::vector<Vertex> extended;
+    std::vector<Vertex> skin;
+    void tile(float,float,float,float,float,float,float,float);
+    void plate(float,float,float,float,bool=false);
+    void chrome();
     void picture(std::string,float,float,float,float);
     std::string localized(std::string,const std::string&);
     void paragraph(float,float,float,float,float,unsigned,std::string);
