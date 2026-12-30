@@ -6,6 +6,8 @@
 namespace engine {
 float Playback::sample(float start,float end) const {
     if(motion==Motion::Rest || end<=start) return start;
+    if(motion==Motion::Idle || motion==Motion::Fidget)
+        return start+std::fmod(float(tick)*80.f,end-start);
     float fraction=motion==Motion::Run?float(tick%24)/24:std::min(1.f,tick/14.f);
     return start+(end-start)*fraction;
 }

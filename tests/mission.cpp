@@ -66,6 +66,19 @@ int main(int argc,char** argv){
             }
             return count;
         };
+        for(auto name:{"T0001.FIN","T0011.FIN"}){
+            model=engine::parseModel(hal::member(disk->read("Fin.pac"),name));
+            CHECK(model.animate);
+            rest=model.batches;
+            model.animate(model,{engine::Motion::Idle,0});
+            CHECK(changed()>30);
+            rest=model.batches;
+            model.animate(model,{engine::Motion::Fidget,55});
+            CHECK(changed()>30);
+            rest=model.batches;
+            model.animate(model,{engine::Motion::Fidget,75});
+            CHECK(changed()>30);
+        }
         model.animate(model,{engine::Motion::Run,6});
         CHECK(changed()>100);
         rest=model.batches;

@@ -169,23 +169,31 @@ struct Graph {
     float time=-1;
     void readAnimation(){
         std::string_view data(reinterpret_cast<const char*>(r.data.data),r.data.size);
-        for(auto [motion,name]:{std::pair{Motion::Run,"running"},std::pair{Motion::Press,"lever_pulla"}}){
-            auto at=data.find(name);
+        for(auto [motion,name]:{std::pair{Motion::Run,"running"},std::pair{Motion::Press,"lever_pulla"},
+                                std::pair{Motion::Idle,"at_rest"},std::pair{Motion::Fidget,"fidget_a"},
+                                std::pair{Motion::Fidget,"fidget"}}){
+            if(clips.count(motion)) continue;
             auto len=std::strlen(name);
-            if(at==data.npos || at<4 || r.u(at-4)!=len) continue;
+            auto at=data.find(name);
+            while(at!=data.npos && (at<4 || r.u(at-4)!=len)) at=data.find(name,at+1);
+            if(at==data.npos || at+len+8>data.size()) continue;
             clips[motion]={4800*r.f(at+len),4800*r.f(at+len+4)};
         }
-        if(!clips.count(Motion::Run)) return;
+        if(!clips.count(Motion::Run) && !clips.count(Motion::Idle)) return;
         // Match type-2 rotation and type-1 position arrays by local bind offset.
         // The translation controller is excluded because the simulator owns root motion.
-        for(size_t i=data.find("running");i+96<data.size();++i){
-            if(data[i+4]!=2 || r.u(i+4)!=2 || r.u(i+8)!=0) continue;
+        // Teevee uses TCB records (type 3), Dash uses type 2/1.
+        // Read the value at each key and interpolate with the common sampler.
+        for(size_t i=0;i+96<data.size();++i){
+            if((data[i+4]!=2 && data[i+4]!=3) || r.u(i+4)>3 || r.u(i+8)!=0) continue;
+            bool tcb=data[i+4]==3;
+            size_t rotationStride=tcb?96:64,positionStride=tcb?76:16;
             unsigned n=r.u(i);
             if(n<2 || n>10000) continue;
-            size_t p=i+8+64*n;
-            if(p+24>data.size() || r.u(p+4)!=1 || r.u(p+8)!=0) continue;
+            size_t p=i+8+rotationStride*n;
+            if(p+24>data.size() || r.u(p+4)!=(tcb?3u:1u) || r.u(p+8)!=0) continue;
             unsigned m=r.u(p);
-            if(!m || m>10000 || p+8+16*m>data.size()) continue;
+            if(!m || m>10000 || p+8+positionStride*m>data.size()) continue;
             size_t bind=0;
             float best=.0001f;
             for(auto& entry:nodes){
@@ -200,16 +208,16 @@ struct Graph {
             }
             if(!bind) continue;
             Track t;
-            for(size_t j=i+8;j<p;j+=64){
+            for(size_t j=i+8;j<p;j+=rotationStride){
                 float a=r.f(j+4)*.5f,s=std::sin(a);
                 t.rotation.push_back({r.f(j),{std::cos(a),s*r.f(j+8),s*r.f(j+12),s*r.f(j+16)}});
             }
-            for(size_t j=p+8;j<p+8+16*m;j+=16)
+            for(size_t j=p+8;j<p+8+positionStride*m;j+=positionStride)
                 t.position.push_back({r.f(j),{r.f(j+4),r.f(j+8),r.f(j+12),0}});
             auto ordered=[](const Key& a,const Key& b){return a.time<b.time;};
             if(std::is_sorted(t.rotation.begin(),t.rotation.end(),ordered) &&
                std::is_sorted(t.position.begin(),t.position.end(),ordered)) tracks.emplace(bind,std::move(t));
-            i=p+7+16*m;
+            i=p+7+positionStride*m;
         }
     }
     Matrix local(size_t p) const {

@@ -54,7 +54,7 @@ int main(int argc,char** argv) try {
     using engine::Screen;
     engine::Panel panel;
 
-    bool home=!headless && !smoke && !tour && !preview && argc==first;
+    bool home=!headless && !smoke && !tour && !preview && (argc==first || upper(argv[first])=="MM.PUZ");
     if(home) panel.show(Screen::Headquarters);
     auto requested=home?"MM.PUZ":argc>first?upper(argv[first]):audit?levels.front():"M1010.PUZ";
     auto it=std::find(levels.begin(),levels.end(),requested);
@@ -245,6 +245,8 @@ int main(int argc,char** argv) try {
         std::string lastTitle,lastMusic;
         engine::Effects fx(resources.get("Etc.pac",levelName));
         float followX=0,followY=0,focus=0;
+        auto menuStart=Clock::now();
+        unsigned showcaseTick=0;
         auto drawScene=[&](){
             float tx=0,ty=0,strength=0;
             if(mission->state()==engine::Phase::Running){
@@ -276,7 +278,15 @@ int main(int argc,char** argv) try {
             for(unsigned i=0;i<world.count;++i){
                 const auto& obj=objects[i];
                 bool selected=toolbox.selected>=0 && mission->inventory()[toolbox.selected]==i;
-                if(obj.visible) scene.draw(obj.kind,obj.matrix(),selected?1.f:world.actors[i].active?.7f:0,obj.playback);
+                auto playback=obj.playback;
+                if(levels[current]=="MM.PUZ" && obj.kind[0]=='T'){
+                    // HQ has no simulation ticks. Stagger the idle gestures.
+                    unsigned ticks=showcase?showcaseTick:unsigned(std::chrono::duration<double>(Clock::now()-menuStart).count()*60);
+                    unsigned local=(ticks+(obj.kind=="T0001"?225u:0u))%480;
+                    playback=local<330?engine::Playback{engine::Motion::Idle,local}:
+                                       engine::Playback{engine::Motion::Fidget,local-330};
+                }
+                if(obj.visible) scene.draw(obj.kind,obj.matrix(),selected?1.f:world.actors[i].active?.7f:0,playback);
             }
             if(enhanced) host->effects(fx.triangles);
             if(debug) hud->wires(*mission,toolbox,objects,view);
@@ -355,7 +365,10 @@ int main(int argc,char** argv) try {
                         drawScene();
                         if(panel.screen!=Screen::Game) hud->panel(panel,levelName,muted,enhanced,objects);
                         if(showcase){
-                            if(state==Screen::Headquarters){host->capture("hq.bmp");selectLevel("M1010.PUZ",Screen::Brief);}
+                            if(state==Screen::Headquarters && !showcaseTick){
+                                host->capture("hq.bmp");host->present();showcaseTick=385;continue;
+                            }
+                            if(state==Screen::Headquarters){host->capture("hq-motion.bmp");selectLevel("M1010.PUZ",Screen::Brief);}
                             else {host->capture("brief.bmp");host->present();return 0;}
                             host->present();break;
                         }
