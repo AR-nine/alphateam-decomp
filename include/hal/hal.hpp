@@ -16,13 +16,14 @@ struct IWindow {
     virtual void capture(const char* path)=0;
     virtual ~IWindow()=default;
 };
-struct Input { bool quit,activate,reset,click; int dx,dy,zoom; float x,y; int page,slot,cycle; bool remove,rotate,cancel,put,reverse; };
+struct Input { bool quit,activate,reset,click; int dx,dy,zoom; float x,y; int page,slot,cycle; bool remove,rotate,cancel,put,reverse,menu,all,mute; int vertical,horizontal; };
 struct IInput {
     virtual Input poll()=0;
     virtual ~IInput()=default;
 };
 struct IAudio {
     virtual bool play(Bytes pcm)=0;
+    virtual bool music(Bytes pcm)=0;
     virtual ~IAudio()=default;
 };
 uint32_t word(const uint8_t*);

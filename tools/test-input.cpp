@@ -18,7 +18,7 @@ int main(){
     event.key.keysym.sym=SDLK_PAGEDOWN;
     if(SDL_PushEvent(&event)!=1 || host->poll().page!=1) return 7;
     event.key.keysym.sym=SDLK_ESCAPE;
-    if(SDL_PushEvent(&event)!=1 || !host->poll().quit) return 3;
+    if(SDL_PushEvent(&event)!=1 || !host->poll().menu) return 3;
     event={};
     event.type=SDL_MOUSEBUTTONDOWN;
     event.button.button=SDL_BUTTON_LEFT;
@@ -37,5 +37,7 @@ int main(){
     if(SDL_PushEvent(&event)!=1 || !host->poll().rotate) return 10;
     event.key.keysym.sym=SDLK_TAB;
     if(SDL_PushEvent(&event)!=1 || host->poll().cycle!=1) return 11;
-    std::puts("SDL event test PASS: Space down/up between frames, Escape, center click");
+    event.key.keysym.sym=SDLK_m;
+    if(SDL_PushEvent(&event)!=1 || !host->poll().mute) return 12;
+    std::puts("SDL event test PASS: Space down/up between frames, Escape menu, music toggle, center click");
 }

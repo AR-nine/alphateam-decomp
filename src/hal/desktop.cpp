@@ -170,6 +170,8 @@ class Desktop final: public Host {
     void* context=nullptr;
     std::unique_ptr<GL> gl;
     std::map<const uint8_t*,Mix_Chunk*> sounds;
+    std::map<const uint8_t*,std::vector<uint8_t>> stereo;
+    Mix_Chunk* loop=nullptr;
     bool sound=false;
 public:
     void init(const char* levelName){
@@ -190,12 +192,14 @@ public:
         std::printf("Shaders ready\n");
         for(int i=0;i<SDL_NumJoysticks() && !pad;++i)
             if(SDL_IsGameController(i)) pad=SDL_GameControllerOpen(i);
-        sound=SDL_Init(0x10)==0 && Mix_OpenAudio(22050,0x8010,1,1024)==0;
+        sound=SDL_Init(0x10)==0 && Mix_OpenAudio(22050,0x8010,2,1024)==0;
+        if(sound){Mix_ReserveChannels(1);Mix_Volume(0,32);}
         std::printf("Mixer %s\n",sound?"ready":SDL_GetError());
     }
     ~Desktop() override {
         if(sound){
             Mix_HaltChannel(-1);
+            if(loop) Mix_FreeChunk(loop);
             for(auto& entry:sounds) Mix_FreeChunk(entry.second);
             Mix_CloseAudio();
         }
@@ -225,7 +229,11 @@ public:
                 if(key==SDLK_c) result.cancel=true;
                 if(event.key.keysym.sym==SDLK_PAGEUP) result.page=-1;
                 if(event.key.keysym.sym==SDLK_PAGEDOWN) result.page=1;
-                if(event.key.keysym.sym==SDLK_ESCAPE) result.quit=true;
+                if(key==SDLK_ESCAPE) result.menu=true;
+                if(key==SDLK_0) result.all=true;
+                if(key==SDLK_m) result.mute=true;
+                if(key==SDLK_UP || key==SDLK_DOWN) result.vertical=key==SDLK_UP?-1:1;
+                if(key==SDLK_LEFT || key==SDLK_RIGHT) result.horizontal=key==SDLK_LEFT?-1:1;
                 if(event.key.keysym.sym==SDLK_SPACE || event.key.keysym.sym==SDLK_RETURN) result.activate=true;
                 if(event.key.keysym.sym==SDLK_r) result.reset=true;
             }
@@ -253,12 +261,31 @@ public:
         result.dy=k[SDL_SCANCODE_DOWN]-k[SDL_SCANCODE_UP];
         return result;
     }
+    bool music(Bytes b) override {
+        if(!sound) return false;
+        Mix_HaltChannel(0);
+        if(loop){Mix_FreeChunk(loop);loop=nullptr;}
+        if(!b) return true;
+        if(b.size<=18 || word(b.data)!=0x20001 || word(b.data+4)!=22050 ||
+           word(b.data+12)!=0x100004 || (b.size-18)%4) return false;
+        loop=Mix_QuickLoad_RAW(const_cast<uint8_t*>(b.data+18),b.size-18);
+        return loop && Mix_PlayChannelTimed(0,loop,-1,-1)==0;
+    }
     bool play(Bytes b) override {
         if(!sound || b.size<=18 || word(b.data)!=0x10001 || word(b.data+4)!=22050 ||
            word(b.data+12)!=0x100002 || b.size%2) return false;
-        // The disk cache owns the PCM storage for the entire host lifetime.
+        // SDL_mixer raw chunks must match the stereo device format.
         auto& chunk=sounds[b.data];
-        if(!chunk) chunk=Mix_QuickLoad_RAW(const_cast<uint8_t*>(b.data+18),b.size-18);
+        if(!chunk){
+            auto& pcm=stereo[b.data];
+            pcm.resize(2ull*(b.size-18));
+            for(unsigned i=18;i<b.size;i+=2){
+                size_t j=2ull*(i-18);
+                pcm[j]=pcm[j+2]=b.data[i];
+                pcm[j+1]=pcm[j+3]=b.data[i+1];
+            }
+            chunk=Mix_QuickLoad_RAW(pcm.data(),static_cast<Uint32>(pcm.size()));
+        }
         return chunk && Mix_PlayChannelTimed(-1,chunk,0,-1)>=0;
     }
     unsigned texture(const Image& image) override {return gl->texture(image);}

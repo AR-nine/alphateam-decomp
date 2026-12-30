@@ -49,6 +49,7 @@ int main(int argc,char** argv) try {
     auto it=std::find(levels.begin(),levels.end(),requested);
     if(it==levels.end()) throw std::runtime_error("Unknown puzzle "+requested);
     int current=int(it-levels.begin()),total=int(levels.size());
+    bool muted=false;
     int visited=0,failures=0;
     // Keep this backing buffer alive longer than SDL_mixer's cached chunks.
     std::vector<uint8_t> footfall;
@@ -171,11 +172,54 @@ int main(int argc,char** argv) try {
             cx=-zoom*(left+right)/2;
             cy=-zoom*(low+high)/2+.06f;
         }
-        std::string lastTitle;
+        engine::Menu menu(levels);
+        std::string lastTitle,lastMusic;
+        auto drawScene=[&](){
+            host->begin(engine::camera(cx,cy,zoom));
+            for(unsigned i=0;i<world.count;++i){
+                const auto& obj=objects[i];
+                bool selected=toolbox.selected>=0 && mission->inventory()[toolbox.selected]==i;
+                if(obj.visible) scene.draw(obj.kind,obj.matrix(),selected?1.f:world.actors[i].active?.7f:0,obj.playback);
+            }
+            hud->draw(levelName,*mission,toolbox,objects);
+        };
+        auto soundtrack=[&](){
+            int episode=levelName[0]=='M' && levelName[1]>='1' && levelName[1]<='4'?levelName[1]-'0':1;
+            std::string bank=mission->state()==engine::Phase::Running?"GO":"BUILD";
+            std::string track=muted?"off":bank+std::to_string(episode)+"LOOP.DDS";
+            if(track==lastMusic) return;
+            lastMusic=track;
+            auto data=muted?hal::Bytes{}:resources.get("Audio.pac",track.c_str());
+            bool ok=host->music(data);
+            std::printf("music=%s status=%s\n",track.c_str(),ok && (muted || data)?"ok":"unavailable");
+        };
+        Clock::time_point pauseStart{};
+
         while(!automatic || world.ticks<300){
             if(host){
                 auto input=host->poll();
                 if(input.quit) return automatic || tour?2:0;
+                if(input.mute) muted=!muted;
+                if(!automatic && (input.menu || menu.open)){
+                    if(!menu.open) pauseStart=Clock::now();
+                    auto action=menu.input(input,current);
+                    if(action==engine::Menu::Action::Quit) return 0;
+                    if(action==engine::Menu::Action::Restart || action==engine::Menu::Action::Choose){
+                        page=action==engine::Menu::Action::Restart?total:menu.choice()-current;
+                        if(!page) page=total;
+                        break;
+                    }
+                    if(menu.open){
+                        soundtrack();
+                        drawScene();
+                        hud->menu(menu,muted);
+                        host->present();
+                        std::this_thread::sleep_for(std::chrono::milliseconds(16));
+                        continue;
+                    }
+                    start+=Clock::now()-pauseStart;
+                    input={};
+                }
                 if(input.page && !automatic){page=input.page;break;}
                 {
                     if(input.reset) mission->reset();
@@ -216,13 +260,13 @@ int main(int argc,char** argv) try {
                     }
                     if(status!=lastTitle){host->title(status.c_str());lastTitle=status;}
                 }
-                host->begin(engine::camera(cx,cy,zoom));
-                for(unsigned i=0;i<world.count;++i){
-                    const auto& obj=objects[i];
-                    bool selected=toolbox.selected>=0 && mission->inventory()[toolbox.selected]==i;
-                    if(obj.visible) scene.draw(obj.kind,obj.matrix(),selected?1.f:world.actors[i].active?.7f:0,obj.playback);
+                soundtrack();
+                drawScene();
+                if(tour && !visited && world.ticks==3){
+                    menu.filter(0,current);
+                    hud->menu(menu,muted);
+                    host->capture("menu.bmp");
                 }
-                hud->draw(levelName,*mission,toolbox,objects);
                 if(tour && !visited && world.ticks==2) host->capture("planning.bmp");
                 if(smoke && world.ticks==1) host->capture("frame.bmp");
                 if(smoke && world.ticks==54) host->capture("run.bmp");

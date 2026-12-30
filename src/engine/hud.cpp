@@ -55,7 +55,7 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
     quad(panels,0,0,1152,48,ink,0,0,0,0,.96f);
     quad(panels,0,46,1152,2,accent);
     text(20,32,19,white,level);
-    text(455,30,13,muted,"PGUP / PGDN   MISSIONS");
+    text(455,30,13,muted,"ESC   MENU     M   MUSIC");
     quad(panels,980,10,156,27,accent);
     text(1001,30,15,ink,states[unsigned(phase)]);
     auto& tools=m.inventory();
@@ -63,7 +63,7 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
     text(16,637,14,cyan,"TOOLBOX   "+std::to_string(tools.size()));
     if(tools.size()>Toolbox::perPage && plan) text(145,636,12,gold,"NEXT");
     if(box.invalid) text(214,637,13,red,"NO SPACE   /   CHOOSE A FREE FLOOR TILE");
-    else if(plan) text(214,637,13,white,"TAB   SELECT      E   PLACE      Q   ROTATE      P   FLIP      DEL   STORE      C   CANCEL");
+    else if(plan) text(210,637,12,white,"TAB  SELECT    E  PLACE    Q  TURN    P  FLIP    L  LINK    DEL  STORE    C  CANCEL");
     else text(214,637,13,muted,"PLAN LOCKED");
     text(954,637,13,gold,plan?"SPACE   START":"R   RESET");
     for(int i=box.first();i<std::min(int(tools.size()),box.first()+Toolbox::perPage);++i){
@@ -77,6 +77,44 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
         text(x+8,701,11,chosen?ink:muted,std::to_string(i+1)+"   "+(item.visible?"FIELD":"STORED"));
     }
     if(tools.empty()) text(16,690,15,muted,"NO MOVABLE GADGETS");
+    renderer.overlay(0,panels);
+    renderer.overlay(atlas,letters);
+}
+void Hud::menu(const Menu& m,bool muted){
+    panels.clear();letters.clear();
+    quad(panels,0,0,1152,720,0x020b14,0,0,0,0,.68f);
+    quad(panels,222,64,708,594,ink);
+    quad(panels,222,64,708,5,gold);
+    text(246,112,24,white,"MISSION SELECT");
+    text(748,110,13,muted?0xa8c2d6:cyan,muted?"M   MUSIC OFF":"M   MUSIC ON");
+    text(246,140,12,0xa8c2d6,"ARROWS   NAVIGATE      ENTER   LOAD      ESC   RESUME");
+    for(int i=0;i<=4;++i){
+        bool active=m.episode==i;
+        float x=246+132*i;
+        quad(panels,x,154,128,40,active?gold:0x203b52);
+        text(x+14,180,13,active?ink:white,i?"EPISODE "+std::to_string(i):"0   ALL");
+    }
+    int n=int(m.matches.size());
+    for(int i=m.first();i<std::min(m.first()+Menu::rows,n);++i){
+        float y=209+40*(i-m.first());
+        auto& name=m.levels[m.matches[i]];
+        bool active=i==m.cursor;
+        quad(panels,246,y,660,38,active?0x205665:0x142e44);
+        if(active) quad(panels,246,y,4,38,cyan);
+        text(262,y+26,14,0xa8c2d6,std::to_string(i+1));
+        text(325,y+26,15,active?cyan:white,name);
+        if(name.find("_SOLVED")!=name.npos) text(778,y+25,11,gold,"PRESET");
+        else if(active) text(797,y+25,12,cyan,"LOAD");
+    }
+    if(!n) text(262,248,16,0xa8c2d6,"EMPTY EPISODE");
+    text(248,562,14,cyan,"<  PREV");
+    text(484,562,13,0xa8c2d6,std::to_string(n)+" FILES    /    "+std::to_string(n?m.first()/8+1:0)+" OF "+std::to_string((n+7)/8));
+    text(818,562,14,cyan,"NEXT  >");
+    for(int i=0;i<3;++i){
+        float x=246+i*220;
+        quad(panels,x,588,216,46,i?0x203b52:cyan);
+        text(x+23,618,14,i?white:ink,i==0?"ESC   RESUME":i==1?"R   RESTART":"QUIT");
+    }
     renderer.overlay(0,panels);
     renderer.overlay(atlas,letters);
 }
