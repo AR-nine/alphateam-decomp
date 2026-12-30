@@ -12,6 +12,7 @@ class Hud {
     std::vector<Vertex> extended;
     void picture(std::string,float,float,float,float);
     std::string localized(std::string,const std::string&);
+    void paragraph(float,float,float,float,float,unsigned,std::string);
     void flush();
     std::vector<Vertex> panels,letters;
     void text(float,float,float,unsigned,const std::string&);
@@ -21,6 +22,7 @@ public:
         float u=(x+1)*576-166,v=(1-y)*360;
         return u>=0 && u<800 && int(u)%160<154 && v>=6 && v<42?int(u)/160:-1;
     }
+    void fade(float);
     void marker(const Toolbox&,const Matrix&);
     const Profile* profile=nullptr;
     Hud(Resources,hal::IRenderer&);

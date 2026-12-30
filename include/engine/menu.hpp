@@ -17,10 +17,10 @@ struct Menu {
     static constexpr int rows=8;
     const std::vector<std::string>& levels;
     std::vector<int> matches;
-    int cursor=0,episode=0;
+    int cursor=0,episode=0,offset=0;
     bool open=false;
     explicit Menu(const std::vector<std::string>& names):levels(names){}
-    int first() const {return cursor/rows*rows;}
+    int first() const {return offset;}
     int choice() const {return matches.at(cursor);}
     void filter(int group,int current);
     Action input(const hal::Input&,int current);

@@ -273,12 +273,30 @@ int main(int argc,char** argv) try {
             std::printf("music=%s status=%s\n",track.c_str(),ok && (muted || data)?"ok":"unavailable");
         };
         Clock::time_point pauseStart=Clock::now();
+        int fadeFrames=0;
+        auto present=[&](){
+            if(!automatic && !tour && !showcase && fadeFrames<12)
+                hud->fade(1.f-++fadeFrames/12.f);
+            host->present();
+        };
+        auto fadeOut=[&](){
+            if(automatic || tour || showcase) return;
+            for(int i=1;i<=8;++i){
+                drawScene();
+                if(menu.open) hud->menu(menu,muted);
+                else if(panel.screen!=Screen::Game) hud->panel(panel,levelName,muted,enhanced,objects);
+                hud->fade(i/8.f);
+                host->present();
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            fadeFrames=0;
+        };
         auto selectLevel=[&](std::string key,Screen screen){
             auto pos=std::find(levels.begin(),levels.end(),key);
             if(pos==levels.end()) throw std::runtime_error("Missing level "+key);
             page=int(pos-levels.begin())-current;
             if(!page) page=total;
-            panel.show(screen);
+            fadeOut();panel.show(screen);
         };
 
         while(!automatic || world.ticks<300){
@@ -307,7 +325,7 @@ int main(int argc,char** argv) try {
                 }
                 if(!automatic && !menu.open && panel.screen!=Screen::Game){
                     if(input.page && panel.screen!=Screen::Headquarters && panel.screen!=Screen::Settings){
-                        page=input.page;panel.show(Screen::Brief);break;
+                        fadeOut();page=input.page;panel.show(Screen::Brief);break;
                     }
                     auto state=panel.screen;
                     auto pick=panel.pick(input,int(panel.buttons(muted,enhanced,profile.russian,profile.volume).size()));
@@ -335,6 +353,7 @@ int main(int argc,char** argv) try {
                         }
                         if(state==Screen::Brief && pick==1) input.menu=true;
                         else if(input.reset || pick==0 || pick==1){
+                            fadeOut();
                             mission->reset();
                             world.ticks=0;
                             if(!input.reset && pick==0 && state==Screen::Failure) mission->run();
@@ -349,13 +368,13 @@ int main(int argc,char** argv) try {
                         if(panel.screen!=Screen::Game) hud->panel(panel,levelName,muted,enhanced,objects);
                         if(showcase){
                             if(state==Screen::Headquarters && !showcaseTick){
-                                host->capture("hq.bmp");host->present();showcaseTick=385;continue;
+                                host->capture("hq.bmp");present();showcaseTick=385;continue;
                             }
                             if(state==Screen::Headquarters){host->capture("hq-motion.bmp");selectLevel("M1010.PUZ",Screen::Brief);}
-                            else {host->capture("brief.bmp");host->present();return 0;}
-                            host->present();break;
+                            else {host->capture("brief.bmp");present();return 0;}
+                            present();break;
                         }
-                        host->present();
+                        present();
                         std::this_thread::sleep_for(std::chrono::milliseconds(16));
                         continue;
                     }
@@ -365,6 +384,7 @@ int main(int argc,char** argv) try {
                     auto action=menu.input(input,current);
                     if(action==engine::Menu::Action::Quit) return 0;
                     if(action==engine::Menu::Action::Restart || action==engine::Menu::Action::Choose){
+                        fadeOut();
                         panel.show(action==engine::Menu::Action::Choose?Screen::Brief:
                                    levels[current]=="MM.PUZ"?Screen::Headquarters:Screen::Game);
                         page=action==engine::Menu::Action::Restart?total:menu.choice()-current;
@@ -375,7 +395,7 @@ int main(int argc,char** argv) try {
                         soundtrack();
                         drawScene();
                         hud->menu(menu,muted);
-                        host->present();
+                        present();
                         std::this_thread::sleep_for(std::chrono::milliseconds(16));
                         continue;
                     }
@@ -383,7 +403,7 @@ int main(int argc,char** argv) try {
                     start+=Clock::now()-pauseStart;
                     input={};
                 }
-                if(input.page && !automatic){page=input.page;break;}
+                if(input.page && !automatic){fadeOut();page=input.page;break;}
                 {
                     if(input.reset) mission->reset();
                     if(world.training && input.click && mission->state()==engine::Phase::Planning){
@@ -440,7 +460,7 @@ int main(int argc,char** argv) try {
                 if(smoke && world.ticks==1) host->capture("frame.bmp");
                 if(smoke && world.ticks==54) host->capture("run.bmp");
                 if(smoke && world.ticks==270) host->capture("finish.bmp");
-                host->present();
+                present();
                 if(tour && world.ticks==5){
                     if(missing) return 2;
                     if(++visited>=(full?total:5)){std::printf("GL scenes=%d\n",visited);return 0;}

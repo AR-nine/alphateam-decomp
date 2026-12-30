@@ -81,7 +81,7 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
     const char* states[]={"PLANNING","RUNNING","FAILED","COMPLETE"};
     quad(panels,0,0,1152,48,ink,0,0,0,0,.96f);
     quad(panels,0,46,1152,2,accent);
-    text(20,32,19,white,level);
+    paragraph(12,12,146,32,18,white,level);
     const char* enButtons[]={plan?"START  Space":"STOP  Space","RESET  R","NEXT AGENT","CAMERA  F","MENU  Esc"};
     const char* ruButtons[]={plan?"ПУСК  Space":"СТОП  Space","СБРОС  R","СЛЕД. АГЕНТ","КАМЕРА  F","МЕНЮ  Esc"};
     for(int i=0;i<5;++i){
@@ -224,11 +224,19 @@ void Hud::menu(const Menu& m,bool muted){
     text(246,112,24,white,ru?cp1251(u8"ВЫБОР МИССИИ"):"MISSION SELECT");
     text(748,110,13,muted?0xa8c2d6:cyan,ru?cp1251(muted?u8"M   МУЗЫКА ВЫКЛ":u8"M   МУЗЫКА ВКЛ"):(muted?"M   MUSIC OFF":"M   MUSIC ON"));
     text(246,140,12,0xa8c2d6,ru?cp1251(u8"СТРЕЛКИ   ВЫБОР      ENTER   ЗАГРУЗИТЬ      ESC   НАЗАД"):"ARROWS   NAVIGATE      ENTER   LOAD      ESC   RESUME");
-    for(int i=0;i<=4;++i){
+    for(int i=0;i<6;++i){
         bool active=m.episode==i;
-        float x=246+132*i;
-        quad(panels,x,154,128,40,active?gold:0x203b52);
-        text(x+14,180,13,active?ink:white,i?(ru?cp1251(u8"ЭПИЗОД "):"EPISODE ")+std::to_string(i):(ru?cp1251(u8"0   ВСЕ"):"0   ALL"));
+        float x=246+110*i;
+        quad(panels,x,151,106,49,active?gold:0x203b52);
+        std::string title=i==0?(ru?cp1251("ВСЕ МИССИИ"):"ALL MISSIONS"):
+            i==5?(ru?cp1251("ОБУЧЕНИЕ"):"TRAINING"):(ru?cp1251("ЭПИЗОД "):"EPISODE ")+std::to_string(i);
+        text(x+7,171,13,active?ink:white,title);
+        int won=0,total=0;
+        for(auto& name:m.levels) if(Profile::campaign(name) && (!i || name[1]=='0'+i)){
+            ++total;
+            if(profile && profile->stars.count(name)) ++won;
+        }
+        text(x+8,191,13,active?ink:gold,i==5?"M00":("* "+std::to_string(won)+" / "+std::to_string(total)));
     }
     int n=int(m.matches.size());
     for(int i=m.first();i<std::min(m.first()+Menu::rows,n);++i){
@@ -244,16 +252,18 @@ void Hud::menu(const Menu& m,bool muted){
         else if(active) text(787,y+25,12,cyan,ru?cp1251(u8"ВЫБРАТЬ"):"LOAD");
     }
     if(n){
+        quad(panels,910,209,12,320,0x254557);
+        float thumb=320.f*std::min(8,n)/n;
+        quad(panels,910,209+320.f*m.first()/n,12,thumb,cyan);
         auto key=m.levels[m.choice()].substr(0,5);
         text(946,185,13,cyan,ru?cp1251(u8"ОБЗОР МИССИИ"):"MISSION PREVIEW");
         text(946,417,14,white,key);
         auto name=localized(key,"name");
-        text(946,449,13,gold,name.substr(0,19));
-        if(name.size()>19) text(946,473,13,gold,name.substr(19,19));
+        paragraph(946,425,182,67,14,gold,name);
     }
     if(!n) text(262,248,16,0xa8c2d6,"EMPTY EPISODE");
     text(248,562,14,cyan,ru?cp1251(u8"<  НАЗАД"):"<  PREV");
-    text(484,562,13,0xa8c2d6,std::to_string(n)+(ru?cp1251(u8" ФАЙЛОВ   /   "):" FILES    /    ")+std::to_string(n?m.first()/8+1:0)+(ru?cp1251(u8" ИЗ "):" OF ")+std::to_string((n+7)/8));
+    text(484,562,14,white,std::to_string(n?m.first()+1:0)+" - "+std::to_string(std::min(n,m.first()+8))+" / "+std::to_string(n));
     text(818,562,14,cyan,ru?cp1251(u8"ДАЛЕЕ  >"):"NEXT  >");
     for(int i=0;i<3;++i){
         float x=246+i*220;
@@ -302,6 +312,36 @@ void Hud::picture(std::string key,float x,float y,float w,float h){
     quad(rect,x,y,w,h,0xffffff,0,0,1,1);
     renderer.overlay(texture,rect);
 }
+void Hud::fade(float opacity){
+    panels.clear();
+    quad(panels,0,0,1152,720,0,0,0,0,0,std::clamp(opacity,0.f,1.f));
+    renderer.overlay(0,panels);
+}
+void Hud::paragraph(float x,float y,float width,float height,float size,unsigned color,std::string body){
+    for(char& ch:body) if(ch=='\n' || ch=='\r') ch=' ';
+    std::vector<std::string> lines;
+    while(!body.empty()){
+        lines.clear();
+        for(size_t start=0;start<body.size();){
+            float used=0;
+            size_t end=start,space=start;
+            for(;end<body.size();++end){
+                unsigned char c=body[end];
+                if(c==' ') space=end;
+                used+=c<33 || unsigned(86+18*(c-32))>font.size?size*.45f:half(font.data+86+18*(c-33)+12)*size/30;
+                if(used>width) break;
+            }
+            if(end<body.size() && space>start) end=space;
+            end=std::max(start+1,end);
+            lines.push_back(body.substr(start,end-start));
+            start=end;
+            while(start<body.size() && body[start]==' ') ++start;
+        }
+        if(lines.size()*size*1.32f<=height || size<=1) break;
+        size-=.5f;
+    }
+    for(auto& row:lines){text(x,y+size,size,color,row);y+=size*1.32f;}
+}
 void Hud::panel(const Panel& panel,const std::string& level,bool silent,bool effects,const std::vector<Instance>& items){
     panels.clear();letters.clear();
     auto state=panel.screen;
@@ -337,24 +377,9 @@ void Hud::panel(const Panel& panel,const std::string& level,bool silent,bool eff
         quad(panels,536,92,562,536,ink);
         quad(panels,536,92,562,4,cyan);
         text(568,143,18,cyan,key);
-        text(568,194,21,white,localized(key,"name").substr(0,32));
-        std::string body=localized(key,"goal");
-        auto story=localized(key,"adventure load");
-        if(state==Screen::Brief && !story.empty()){
-            std::string left=story;
-            for(int line=0;line<8 && !left.empty();++line){
-                size_t end=left.size()>31?left.rfind(' ',31):left.size();
-                if(end==0 || end==left.npos) end=31;
-                text(782,244+21*line,14,muted,left.substr(0,end));
-                left.erase(0,end+1);
-            }
-        }
-        for(int line=0;line<6 && !body.empty();++line){
-            size_t end=body.size()>46?body.rfind(' ',46):body.size();
-            if(!end || end==body.npos) end=46;
-            text(568,453+27*line,16,white,body.substr(0,end));
-            body.erase(0,end+1);
-        }
+        paragraph(568,152,500,64,22,white,localized(key,"name"));
+        if(state==Screen::Brief) paragraph(782,224,290,188,16,muted,localized(key,"adventure load"));
+        paragraph(568,432,498,178,18,white,localized(key,"goal"));
     }
     renderer.overlay(0,panels);
     picture("ALPHA TEAM.TGA",77,19,232,232);

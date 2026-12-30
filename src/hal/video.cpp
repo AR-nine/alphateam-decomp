@@ -56,6 +56,13 @@ bool intro(Host& host,IVideoPlayer& clip,bool sample){
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(4));
     }
+    if(shown && !sample) for(int i=1;i<=8;++i){
+        for(auto& v:quad) v.r=v.g=v.b=1-i/8.f;
+        host.begin({});
+        host.overlay(texture,quad);
+        host.present();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
     std::printf("AVI rendered=%u audio=%u lag=%u elapsed=%.3f\n",shown,host.movieBytes(),lag,std::chrono::duration<double>(Clock::now()-start).count());
     return true;
 }
