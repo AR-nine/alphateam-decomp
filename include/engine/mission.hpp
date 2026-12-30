@@ -12,6 +12,8 @@ class Mission {
         bool stopped=false,jump=false,waiting=false,threshold=false,corner=false;
         float viaX=0,viaY=0;
         bool wall=false;
+        struct Leg {float x,y,z; unsigned ticks; Motion motion;};
+        std::vector<Leg> route;
         float ladder=-1,ramp=-1;
         std::vector<std::array<float,3>> drops; // start, end, landing height
         unsigned landing=0;
@@ -72,6 +74,7 @@ class Mission {
     void roll(unsigned,bool);
     bool remoteExit(unsigned) const;
     std::vector<std::array<float,5>> beams;
+    bool ladderRoute(Walker&,const Instance&,const Instance&,bool);
     void aim(Walker&,unsigned);
     struct Impact {unsigned target,remaining;};
     std::vector<Impact> impacts;

@@ -6,6 +6,7 @@
 #include <stdexcept>
 namespace engine {
 namespace {
+constexpr float gravityPerTick=3.f; // vertical world units per tick squared
 constexpr float turn=1.57079632679f;
 int direction(const Instance& a){return (int(std::round(std::remainder(a.angle*a.az,turn*4)/turn))+4)%4;}
 bool arrow(const std::string& k){return k=="U0179" || k=="U0205";}
@@ -643,7 +644,7 @@ float Mission::wallDistance(const Instance& a,const Instance& b,float fraction) 
 }
 void Mission::aim(Walker& w,unsigned target){
     if(std::getenv("ALPHA_TRACE")) std::printf("%s>%s(%.0f,%.0f)\n",layout[w.id].kind.substr(4).c_str(),target==world.count?"STOP":layout[target].kind.c_str(),objects[w.id].x,objects[w.id].y);
-    w.wall=false;w.ladder=w.ramp=-1;w.drops.clear();
+    w.wall=false;w.ladder=w.ramp=-1;w.drops.clear();w.route.clear();
     // A vector need not have a destination actor. Follow it to a nearby
     // exposed edge only when continuous floor geometry proves the drop.
     if(target==world.count && arrow(layout[w.node].kind) && !w.jump &&
@@ -759,8 +760,21 @@ void Mission::aim(Walker& w,unsigned target){
             edge=span==1?1:next+span*(1-next);
             break;
         }while(height>b.z);
-        if(!landed) break;
+        if(!landed){
+            // A running descent can carry past the stumble animation.
+            // Integrate horizontal speed for the time to the lower deck.
+            float heightAboveTarget=(w.drops.empty()?a.z:w.drops.back()[2])-b.z;
+            float flight=speed*std::sqrt(2*heightAboveTarget/gravityPerTick);
+            float touch=std::min(1.f,edge+flight/w.distance);
+            from.x=a.x+(b.x-a.x)*touch;from.y=a.y+(b.y-a.y)*touch;
+            if(touch>next && supportedWalk(from,to)==1){
+                w.drops.push_back({edge,touch,b.z});
+                edge=1;
+            }
+            break;
+        }
     }
+    if(edge<1 && ladderRoute(w,a,b,world.actors[target].goal && world.actors[target].active)) return;
     if(edge<1 && world.actors[target].goal && world.actors[target].active &&
        std::abs(a.x-b.x)>1 && std::abs(a.y-b.y)>1){
         auto corner=a;
@@ -778,10 +792,90 @@ void Mission::aim(Walker& w,unsigned target){
     w.threshold=edge<1 && world.actors[target].goal && world.actors[target].active &&
         (1-edge)*w.distance<=12;
 }
+// Reach an upper landing via a lower walkway. Only automatic exit
+// navigation may turn off the vector lane to find a pair of ladders.
+bool Mission::ladderRoute(Walker& w,const Instance& a,const Instance& b,bool exiting){
+    auto ladder=[](const Instance& p){return p.visible && (p.kind=="OG0040" || p.kind=="OG0042");};
+    for(auto& up:layout){
+        if(!ladder(up) || std::abs(up.z+(up.kind=="OG0040"?144:72)-b.z)>1) continue;
+        if(!exiting && (along(a,up,w.heading,20)<=0 || along(a,b,w.heading,20)<=0)) continue;
+        auto top=up;top.z=b.z;
+        for(float step=0;step<=40 && supportedWalk(top,b)<1;step+=10){
+            float length=std::max(1.f,std::hypot(b.x-up.x,b.y-up.y));
+            top.x=up.x+(b.x-up.x)*step/length;
+            top.y=up.y+(b.y-up.y)*step/length;
+        }
+        if(supportedWalk(top,b)<1) continue;
+        for(auto& down:layout){
+            if(exiting && (!ladder(down) || std::abs(down.z-up.z)>1 ||
+               std::abs(down.z+(down.kind=="OG0040"?144:72)-a.z)>1)) continue;
+            if(!exiting && &down!=&up) continue;
+            std::vector<Walker::Leg> route;
+            auto pos=a;
+            auto leg=[&](const Instance& to,Motion motion=Motion::Run){
+                float distance=std::hypot(to.x-pos.x,to.y-pos.y);
+                if(motion==Motion::Run && supportedWalk(pos,to)<1) return false;
+                float height=std::abs(to.z-pos.z);
+                float vertical=motion==Motion::Fall?std::sqrt(2*height/gravityPerTick):height/4;
+                float ticks=std::max(distance/(exiting?10.f:7.5f),vertical);
+                if(ticks>0) route.push_back({to.x,to.y,to.z,unsigned(std::ceil(ticks)),motion});
+                pos=to;
+                return true;
+            };
+            if(exiting){
+                auto lip=down;lip.z=a.z;
+                auto bend=lip;bend.y=a.y;
+                if(!leg(bend)) continue;
+                float reach=supportedWalk(bend,lip);
+                float d=std::hypot(lip.x-bend.x,lip.y-bend.y);
+                if((1-reach)*d>12) continue;
+                if(reach<1){
+                    reach=std::max(0.f,reach-.05f/d);
+                    lip.x=bend.x+(lip.x-bend.x)*reach;
+                    lip.y=bend.y+(lip.y-bend.y)*reach;
+                }
+                if(!leg(lip)) continue;
+                leg(down,Motion::ClimbDown);
+            }else{
+                auto lip=up;lip.z=a.z;
+                float edge=supportedWalk(a,lip);
+                if(edge<=0 || edge>=1) continue;
+                edge=std::max(0.f,edge-.05f/std::hypot(up.x-a.x,up.y-a.y));
+                lip.x=a.x+(up.x-a.x)*edge;lip.y=a.y+(up.y-a.y)*edge;
+                if(!leg(lip)) continue;
+                float dist=std::hypot(up.x-a.x,up.y-a.y);
+                auto land=lip;land.z=up.z;
+                land.x+=(up.x-a.x)*42/dist;land.y+=(up.y-a.y)*42/dist;
+                if(!hasFloor(land.x,land.y,land.z)) continue;
+                leg(land,Motion::Fall);
+            }
+            auto bend=up;bend.x=pos.x;
+            if(exiting){
+                // Leave the bottom rung on the side clear of a waiting helper.
+                auto side=pos;side.x+=std::copysign(30.f,up.x-pos.x);
+                if(!leg(side)) continue;
+                bend.x=side.x;
+                if(!leg(bend)) continue;
+            }
+            if(!leg(up)) continue;
+            leg(top,Motion::ClimbUp);
+            if(!leg(b)) continue;
+            w.route=std::move(route);
+            w.duration=w.route.front().ticks;w.supported=1;w.drops.clear();
+            return true;
+        }
+    }
+    return false;
+}
 // Both collision reservations and rendered positions follow the same route.
 // The fourth component is the normalized ladder phase, or -1 while walking.
 std::array<float,4> Mission::path(const Walker& w,float t) const {
     auto& b=layout[w.target];
+    if(!w.route.empty()){
+        auto& leg=w.route.front();
+        float z=leg.motion==Motion::Fall?t*t:t;
+        return {w.x+(leg.x-w.x)*t,w.y+(leg.y-w.y)*t,w.z+(leg.z-w.z)*z,-1};
+    }
     float xy=t,z=w.supported<1?0.f:t,climb=-1;
     if(w.corner) z=0;
     if(w.ramp>=0) z=std::max(0.f,(t-w.ramp)/(1-w.ramp));
@@ -938,8 +1032,13 @@ void Mission::advance(Walker& w){
                     if(!reserved && supportedWalk(a,layout[j])==1){w.heading=side;aim(w,j);return;}
                 }
             }
+            if(b.kind=="OG0002B"){w.stopped=true;return;}
             if(edges[w.node][w.heading]==world.count && (b.kind=="U0045" || b.kind=="U0175") &&
-               edges[w.node][w.heading^2]!=world.count) w.heading^=2;
+               edges[w.node][w.heading^2]!=world.count){
+                auto& back=layout[edges[w.node][w.heading^2]];
+                if(supportedWalk(a,back)<1){w.stopped=true;return;}
+                w.heading^=2;
+            }
             if(world.actors[w.id].solver && edges[w.node][w.heading]==world.count){
                 w.waiting=true;w.stalled=0;
             } else aim(w,edges[w.node][w.heading]);
@@ -981,12 +1080,20 @@ void Mission::advance(Walker& w){
     }else if(layout[w.node].kind=="U0181" || layout[w.node].kind=="U0184")
         a.playback={Motion::Turbo,w.travel};
     float x=w.corner?w.viaX:b.x,y=w.corner?w.viaY:b.y;
+    if(!w.route.empty()){
+        auto& leg=w.route.front();
+        x=leg.x;y=leg.y;
+        if(leg.motion==Motion::Fall){
+            a.playback={Motion::Fall,w.travel};
+            if(w.travel==w.duration) w.landing=7;
+        }else if(leg.motion!=Motion::Run) a.playback={leg.motion,unsigned(100*t)};
+    }
     float desired=std::atan2(w.x-x,w.y-y);
     float yaw=a.angle*a.az;
     a.angle=yaw+std::clamp(std::remainder(desired-yaw,4*turn),-.27f,.27f);
     a.ax=a.ay=0;a.az=1;
     a.x=position[0];a.y=position[1];a.z=position[2];
-    bool falling=false;
+    bool falling=!w.route.empty() && w.route.front().motion==Motion::Fall;
     for(auto [start,end,height]:w.drops){
         if(t<=start) break;
         if(t<end){
@@ -998,6 +1105,14 @@ void Mission::advance(Walker& w){
     }
     if(!w.jump && !falling && world.ticks%12==0) emit(Cue::Step);
     if(w.travel<w.duration) return;
+    if(!w.route.empty()){
+        w.route.erase(w.route.begin());
+        if(!w.route.empty()){
+            w.travel=0;w.duration=w.route.front().ticks;
+            w.x=a.x;w.y=a.y;w.z=a.z;
+            return;
+        }
+    }
     if(w.corner){aim(w,w.target);return;}
     if(goal && !prisoners.empty()){w.stopped=true;return;}
     if(goal){phase=Phase::Complete;emit(Cue::Victory);return;}
@@ -1108,12 +1223,16 @@ void Mission::advance(Walker& w){
         }
     }
     if(arrow(b.kind)){
-        if(!world.actors[w.node].active){
+        unsigned ahead=edges[w.node][w.heading];
+        bool firstVisit=std::none_of(w.turns.begin(),w.turns.end(),[&](const auto& t){return t.first==w.node;});
+        if(!world.actors[w.node].active || (firstVisit &&
+           (ahead==world.count || supportedWalk(a,layout[ahead])<1))){
             w.turns.emplace_back(w.node,w.heading);
             w.heading=direction(b);emit(Cue::Tile);
         }else if(edges[w.node][w.heading]==world.count){
             // A return from a dead-end switch resumes the approach lane.
-            for(auto [id,approach]:w.turns) if(id==w.node) w.heading=approach;
+            for(auto [id,approach]:w.turns) if(id==w.node)
+                w.heading=edges[w.node][approach]!=world.count?approach:direction(b);
         }
     }
     else if(w.jump){
