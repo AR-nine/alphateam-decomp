@@ -10,7 +10,7 @@ class Mission {
         int heading;
         std::vector<std::pair<unsigned,int>> turns;
         bool stopped=false,jump=false,waiting=false;
-        unsigned stalled=0,obstructed=0,carrier=512;
+        unsigned liftWait=0,stalled=0,obstructed=0,carrier=512;
         float x=0,y=0,z=0,distance=0;
         unsigned duration=0;
         Walker(unsigned i,int dir):id(i),node(i),target(i),heading(dir){}
@@ -31,6 +31,9 @@ class Mission {
     void explode(unsigned);
     std::vector<std::array<float,5>> beams;
     void aim(Walker&,unsigned);
+    struct Impact {unsigned target,remaining;};
+    std::vector<Impact> impacts;
+    void launch(unsigned);
     void laser(unsigned);
 public:
     Mission(World&,std::vector<Instance>&);

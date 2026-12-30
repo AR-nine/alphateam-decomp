@@ -15,6 +15,21 @@ int main(){
         for(unsigned i=0;i<world.count;++i) actors.emplace_back(world.actors[i]);
         return Mission(world,actors);
     };
+    auto payload=load(
+        "T0011;runner;0;60;0;0;0;0;1;S;Solver;x;\n"
+        "U0206;rocker;0;0;0;0;0;0;1;S;Cpnd;;\n"
+        ":0:U0196;weight;60;0;10;1.5708;0;0;-1;I;Locked;1;\n"
+        "OG0019B;switch;360;0;0;0;0;0;1;S;Activate;gate;\n"
+        "OG0019A;gate;360;-120;0;0;0;0;1;S;Tagname;gate;S;Goal;x;\n");
+    payload.run();
+    for(int i=0;i<15;++i) payload.tick();
+    CHECK(world.actors[1].active && !world.actors[3].active);
+    payload.reset();
+    for(int i=0;i<40;++i) payload.tick();
+    CHECK(!world.actors[3].active);
+    payload.run();
+    for(int i=0;i<180;++i) payload.tick();
+    CHECK(world.actors[3].active && payload.state()==Phase::Complete);
     auto pad=load(
         "T0011;pusher;0;100;0;0;0;0;1;F;Momentum;10;\n"
         "U0057;pad;0;0;0;0;0;0;1;S;Cpnd;;\n"

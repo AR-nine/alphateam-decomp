@@ -180,7 +180,9 @@ void Mission::apply(const World& plan){
     std::vector<bool> used(plan.count);
     for(unsigned i=0;i<world.count;++i){
         bool passenger=world.actors[i].parent<world.count && layout[i].kind[0]=='T';
-        if(!passenger && (world.actors[i].locked || layout[i].kind[0]!='U')) continue;
+        unsigned parent=world.actors[i].parent;
+        bool carried=parent<world.count && layout[parent].kind[0]=='U' && !world.actors[parent].locked;
+        if(!passenger && ((world.actors[i].locked && !carried) || layout[i].kind[0]!='U')) continue;
         unsigned same=0,other=0,only=0;
         bool renamed=!hasName(plan,world.actors[i].name);
         for(unsigned j=0;j<world.count;++j)
@@ -221,7 +223,7 @@ void Mission::apply(const World& plan){
 void Mission::reset(){
     phase=Phase::Planning;
     walkers.clear();
-    beams.clear();
+    beams.clear();impacts.clear();
     events=0;
     objects=layout;
     world.solved=false;
@@ -249,9 +251,30 @@ void Mission::build(){
                 bool rocker=b.kind=="U0206" || b.kind=="U0027";
                 float delta=along(a,b,d,rocker && (spring(a.kind) || arrow(a.kind))?66:18);
                 if(delta<=1 || delta>=best) continue;
+                auto parent=world.actors[i].parent;
+                if(parent<world.count && layout[parent].kind=="U0186") reach=432;
+                // Short hops clear tiles inside the takeoff footprint.
+                if(a.kind=="U0177" && arrow(b.kind) && delta<=50 && std::abs(b.z-a.z)<20){
+                    bool landing=false;
+                    for(auto& tile:layout){
+                        if(!tile.visible || !arrow(tile.kind) || std::abs(tile.z-a.z)>72) continue;
+                        float distance=along(a,tile,d,18);
+                        if(distance>delta && distance<480) landing=true;
+                    }
+                    if(landing) continue;
+                }
+                // Low switch beyond a short tile can be reached on a running jump.
+                if(a.kind=="U0177" && arrow(b.kind) && delta<=90){
+                    bool beyond=false;
+                    for(auto& lever:layout) if(lever.visible && lever.kind=="U0045" && std::abs(lever.z-a.z)<40){
+                        float dist=along(a,lever,d,18);
+                        if(dist>delta && dist<=520) beyond=true;
+                    }
+                    if(beyond) continue;
+                }
                 if(b.z-a.z>reach && b.z-a.z<=180){
                     for(auto& ladder:layout){
-                        if(ladder.kind!="OG0040" || !ladder.visible || std::abs(ladder.z-a.z)>18) continue;
+                        if((ladder.kind!="OG0040" && ladder.kind!="OG0042") || !ladder.visible || std::abs(ladder.z-a.z)>18) continue;
                         float t=along(a,ladder,d,20);
                         if(t>0 && t<delta){reach=180;break;}
                     }
@@ -271,6 +294,35 @@ void Mission::build(){
         }
     }
 }
+// A compound payload travels independently of the agent that released it.
+void Mission::launch(unsigned id){
+    auto& src=layout[id];
+    int heading=direction(src);
+    bool drop=src.kind=="U0075",cannon=src.kind=="U0038";
+    if(!drop && !cannon){
+        bool loaded=false;
+        for(unsigned i=0;i<world.count;++i) if(world.actors[i].parent==id &&
+            (layout[i].kind=="U0196" || layout[i].kind=="U0199")){
+            loaded=true;
+            heading=direction(layout[i]);
+            if(layout[i].kind=="U0199") heading^=2;
+        }
+        if(!loaded) return;
+    }
+    unsigned hit=world.count;
+    float best=1200;
+    for(unsigned i=0;i<world.count;++i){
+        auto& b=layout[i];
+        if(i==id || !objects[i].visible) continue;
+        if(b.kind!="U0206" && b.kind!="U0027" && b.kind!="U0175" && b.kind!="U0198" &&
+           b.kind!="OG0019B" && b.kind!="U0045" && !breakable(b.kind)) continue;
+        if(drop && std::hypot(src.x-b.x,src.y-b.y)>66) continue;
+        float distance=drop?src.z-b.z:along(src,b,heading,44);
+        if(!drop && std::abs(src.z-b.z)> (cannon?360.f:108.f)) continue;
+        if(distance>10 && distance<best){best=distance;hit=i;}
+    }
+    if(hit<world.count) impacts.push_back({hit,1+unsigned(best/18)});
+}
 void Mission::laser(unsigned i){
     emit(Cue::Laser);
     bool hostile=layout[i].kind=="OG0020";
@@ -282,7 +334,7 @@ void Mission::laser(unsigned i){
             auto& b=layout[j];
             if(!b.visible) continue;
             if(!objects[j].visible) continue;
-            if(!mirror(b.kind) && b.kind!="OG0018B" && b.kind!="U0166" && b.kind!="U0209" && !breakable(b.kind)) continue;
+            if(!mirror(b.kind) && b.kind!="OG0018B" && b.kind!="U0166" && b.kind!="U0209" && b.kind!="U0038" && b.kind!="U0075" && b.kind!="U0199" && !breakable(b.kind)) continue;
             if(vertical){
                 if(b.kind!="U0132" || std::hypot(b.x-layout[i].x,b.y-layout[i].y)>68) continue;
                 float diff=(b.z-layout[i].z)*vertical;
@@ -290,7 +342,7 @@ void Mission::laser(unsigned i){
                 continue;
             }
             float t=along(layout[i],b,d,32);
-            if(t>1 && t<best && std::abs(b.z-layout[i].z)<(b.kind=="U0209"?160:80)){hit=j;best=t;}
+            if(t>1 && t<best && std::abs(b.z-layout[i].z)<(b.kind=="U0209" || b.kind=="U0075"?160:80)){hit=j;best=t;}
         }
         if(hostile && !vertical){
             auto& a=layout[i];
@@ -300,7 +352,9 @@ void Mission::laser(unsigned i){
             beams.push_back({a.x,a.y,a.x+dx,a.y+dy,a.z});
         }
         if(hit==world.count || breakable(layout[hit].kind)) break;
-        world.actors[hit].pending=true;
+        if(layout[hit].kind=="U0199" && world.actors[hit].parent<world.count)
+            world.actors[world.actors[hit].parent].pending=true;
+        else world.actors[hit].pending=true;
         if(!mirror(layout[hit].kind)) break;
         if(layout[hit].kind=="U0132"){
             if(vertical){
@@ -381,8 +435,10 @@ void Mission::advance(Walker& w){
     if(w.wait){
         a.playback={Motion::Press,15-w.wait};
         if(--w.wait==0){
+            bool assigned=false;
+            for(auto& agent:walkers) assigned|=world.actors[agent.id].solver;
             for(unsigned i=0;i<world.count;++i){
-                if(world.actors[w.id].solver && world.actors[i].goal && world.actors[i].active){
+                if((world.actors[w.id].solver || !assigned) && world.actors[i].goal && world.actors[i].active){
                     aim(w,i);return;
                 }
             }
@@ -396,6 +452,14 @@ void Mission::advance(Walker& w){
     }
     bool goal=world.actors[w.target].goal;
     if(goal && world.actors[w.target].age<29) return;
+    if(layout[w.node].kind=="U0188" && b.z>w.z+76 && world.actors[w.node].inputs){
+        if(!world.actors[w.node].active || world.actors[w.node].age<24){
+            a.z=objects[w.node].z;
+            if(++w.liftWait>360) w.stopped=true;
+            return;
+        }
+        w.z=objects[w.node].z;
+    }
     float t=float(++w.travel)/w.duration;
     a.playback={Motion::Run,world.ticks};
     float desired=std::atan2(w.x-b.x,w.y-b.y);
@@ -424,6 +488,21 @@ void Mission::advance(Walker& w){
         w.stopped=true;return;
     }
     if((b.kind=="U0026" && !world.actors[w.node].active) || b.kind=="U0184" || b.kind=="U0038") w.heading=direction(b);
+    // Preserve the incoming lane when landing on the side of a wide seesaw.
+    if((b.kind=="U0206" || b.kind=="U0027") && edges[w.node][w.heading]==world.count &&
+       direction(b)%2!=w.heading%2 && w.z>b.z+76){
+        Instance lane=b;
+        if(w.heading%2) lane.y=w.y; else lane.x=w.x;
+        unsigned next=world.count;
+        float nearest=1e8f;
+        for(unsigned j=0;j<world.count;++j){
+            auto& o=layout[j];
+            if(!o.visible || !contact(o.kind) || std::abs(o.z-b.z)>180) continue;
+            float range=along(lane,o,w.heading,18);
+            if(range>1 && range<nearest){nearest=range;next=j;}
+        }
+        if(next!=world.count){emit(Cue::Jump);aim(w,next);return;}
+    }
     if(b.kind=="U0057"){
         // A head-on push releases the passenger and sends the pusher back.
         for(auto& other:walkers) if(other.carrier==w.node && w.heading==direction(b)){
@@ -527,6 +606,19 @@ void Mission::simulate(){
         if(w.stopped) continue;
         const auto& p=moves[j];
         if(p.wait && !w.wait && !w.waiting){
+            // A teammate can remain at a used switch. If the exit is already
+            // open on the return lane, reverse without passing through them.
+            if(world.actors[w.id].solver && world.actors[w.target].active && world.solved){
+                auto& here=objects[w.id];
+                for(unsigned exit=0;exit<world.count;++exit){
+                    if(!world.actors[exit].goal || !world.actors[exit].active) continue;
+                    if(along(here,layout[exit],w.heading^2,18)<=0) continue;
+                    w.heading^=2;
+                    w.stalled=0;
+                    aim(w,exit);
+                    break;
+                }
+            }
             if(++w.stalled>90) w.stopped=true;
             moving|=!w.stopped;
             continue;
@@ -561,12 +653,19 @@ void Mission::simulate(){
         advance(w);
         moving|=!w.stopped;
     }
+    for(auto& impact:impacts) moving|=impact.remaining!=0;
     if(!moving && world.training && phase==Phase::Running){
         reset();emit(Cue::Invalid);return;
     }
     if(!moving && phase==Phase::Running){phase=Phase::Blocked;emit(Cue::Fail);}
 }
 void Mission::tick(){
+    for(auto& impact:impacts){
+        if(impact.remaining && !--impact.remaining){
+            if(breakable(layout[impact.target].kind)) explode(impact.target);
+            else world.actors[impact.target].pending=true;
+        }
+    }
     world.tick();
     for(unsigned i=0;i<world.count;++i){
         auto& a=world.actors[i];
@@ -580,6 +679,8 @@ void Mission::tick(){
         if(!a.active) continue;
         if(!a.age && layout[i].kind=="U0197A") explode(i);
         if(!a.age && emitter(layout[i].kind)) laser(i);
+        auto& kind=layout[i].kind;
+        if(!a.age && (kind=="U0206" || kind=="U0027" || kind=="U0038" || kind=="U0075" || kind=="U0017")) launch(i);
         if(a.goal){
             // OG9998 marks a scripted objective, not a walk-through door.
             if(phase==Phase::Running && layout[i].kind=="OG9998"){
