@@ -16,6 +16,7 @@ class Hud {
     void tile(float,float,float,float,float,float,float,float);
     void plate(float,float,float,float,bool=false);
     void chrome();
+    void console(bool go,bool enabled);
     void picture(std::string,float,float,float,float);
     std::string localized(std::string,const std::string&);
     void paragraph(float,float,float,float,float,unsigned,std::string);
@@ -30,7 +31,7 @@ public:
     bool debug=false;
     int hot=-1;
     float cursorX=0,cursorY=0;
-    bool smart=true,pad=false;
+    bool smart=true,pad=false,describing=false,rack=false,expanded=false,planning=true;
     const Scene* scene=nullptr;
     void miniature(const Model&,Rect);
     static const char* resultButton(bool won,int j){
@@ -49,11 +50,17 @@ public:
     }
     Rect slot(int i) const {return {249.f+72*i,611,72,98};}
     Rect control(int i) const {
-        if(i==0 || i==4) return {i?68.f:1001.f,617,84,84};
-        return {975.f+52*(i-1),17,46,46};
+        if(i==0 || i==4) return {i?56.f:989.f,619,84,84};
+        if(i==3) return {938,633,42,42};
+        if(i==7) return {172,632,44,44};
+        if(!planning || rack || describing) return {};
+        if(i==1) return layout.box("PrevCam");
+        if(i==2) return layout.box("NextCam");
+        if(i==5) return layout.box("Nav_InOut");
+        return layout.box("Nav_Pivot");
     }
     int hit(float x,float y) const {
-        for(int j=0;j<5;++j) if(control(j).has((1+x)*576,(1-y)*360)) return j;
+        for(int j=0;j<8;++j) if(control(j).w && control(j).has((1+x)*576,(1-y)*360)) return j;
         return -1;
     }
     void settings(const Settings&,const hal::Host&);

@@ -394,8 +394,11 @@ int main(int argc,char** argv) try {
                         input.click=false;
                         switch(hud->hot){
                         case 0:input.activate=true;break;
-                        case 1:input.reset=true;break;
-                        case 2:if(mission->state()==engine::Phase::Running) input.cycle=1;break;
+                        case 1:input.turn=-1;input.orbit=-.49f;break;
+                        case 2:input.turn=1;input.orbit=.49f;break;
+                        case 5:input.zoom=1;worldX=worldY=0;break;
+                        case 6:input.home=true;break;
+                        case 7:hud->expanded=!hud->expanded;input.cancel=true;break;
                         case 3:input.director=true;break;
                         case 4:input.menu=true;break;
                         }
@@ -551,14 +554,11 @@ int main(int argc,char** argv) try {
                 bool overRack=std::abs(input.x)<=1 && input.y>=-1 && input.y<=1-611.f/360;
                 if(overRack){
                     float x=(1+input.x)*576,y=(1-input.y)*360;
-                    bool card=x>=249 && x<897 && y>=611 && y<709;
+                    bool card=hud->rack && x>=249 && x<897 && y>=611 && y<709;
                     if(card){input.x=(x-249)/324-1;input.y=-.9f;}
                     else {
                         if(input.click && y>=628 && y<670){
-                            if(x>=906 && x<946){toolbox.linkMode=!toolbox.linkMode;toolbox.selected=-1;toolbox.route.clear();}
-                            if(x>=946 && x<986) input.reverse=true;
-                            if(x>=195 && x<236) input.cancel=true;
-                            if(x>=155 && x<195 && mission->inventory().size()>engine::Toolbox::perPage)
+                            if(hud->rack && x>=898 && x<934 && mission->inventory().size()>engine::Toolbox::perPage)
                                 toolbox.selected=toolbox.first()+9<int(mission->inventory().size())?toolbox.first()+9:0;
                         }
                         input.click=input.remove=input.rotate=false;
@@ -579,7 +579,9 @@ int main(int argc,char** argv) try {
                         auto action=input;
                         if(!overRack && worldY<=-.70555f) action.click=action.remove=action.rotate=false;
                         int previous=toolbox.selected;
+                        if(input.slot || input.cycle) hud->expanded=true;
                         toolbox.handle(action,director.active?director.shot:orbit.view());
+                        if(previous>=0 && toolbox.selected<0 && hud->hot!=7) hud->expanded=false;
                         if(previous!=toolbox.selected && toolbox.selected>=0) hud->cue(*host,"MouseSelectSound");
                         rejected=toolbox.invalid && (input.click || input.put);
                     }
@@ -662,7 +664,7 @@ int main(int argc,char** argv) try {
                 if(tour && !visited && world.ticks==2) host->capture("planning.bmp");
                 if(fallTest && mission->state()==engine::Phase::Blocked){
                     if(mission->fallen()>=objects.size() || mission->open()) return 4;
-                    if(director.elapsed==14) host->capture("fall.bmp");
+                    if(director.elapsed==9) host->capture("fall.bmp");
                     if(director.ready()){
                         panel.show(Screen::Failure);
                         drawScene();hud->panel(panel,levelName,muted,enhanced,objects);
