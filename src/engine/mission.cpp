@@ -56,6 +56,7 @@ Mission::Mission(World& w,std::vector<Instance>& list,const Scene* geometry):wor
     if(list.size()!=w.count) throw std::runtime_error("Actor count mismatch");
     for(unsigned i=0;i<w.count;++i)
         if(!w.actors[i].locked && list[i].visible && list[i].kind[0]=='U') tools.push_back(i);
+    collectSurfaces();
 }
 unsigned Mission::panelIndex() const {
     for(unsigned i=0;i<world.count;++i) if(layout[i].kind=="OG0004") return i;
@@ -123,19 +124,37 @@ bool Mission::store(unsigned i){
         layout[j].visible=false;
         world.actors[j].stored=true;
     }
+    if(layout[i].kind=="U0016") collectSurfaces();
     reset();
     emit(Cue::Click);
     return true;
 }
+bool Mission::hasFloor(float x,float y,float z,unsigned ignore) const {
+    for(auto& f:floors) if(std::abs(f.z-z)<1 && f.contains(x,y)) return true;
+    // Only horizontal triangles at playable elevations. An enclosing
+    // rectangle would also accept holes in a walkway or train deck.
+    for(auto& s:surfaces){
+        if(s.owner==ignore || s.z>z+1 || s.z<z-10) continue;
+        float area=(s.x[1]-s.x[0])*(s.y[2]-s.y[0])-(s.y[1]-s.y[0])*(s.x[2]-s.x[0]);
+        if(std::abs(area)<.001f) continue;
+        bool inside=true;
+        for(int k=0;k<3;++k){
+            int j=(k+1)%3;
+            float dx=s.x[j]-s.x[k],dy=s.y[j]-s.y[k];
+            float cross=dx*(y-s.y[k])-dy*(x-s.x[k]);
+            if((area>0?cross:-cross)<-.01f*std::hypot(dx,dy)){inside=false;break;}
+        }
+        if(inside) return true;
+    }
+    return false;
+}
 bool Mission::canPlace(unsigned i,float x,float y,float z) const {
     if(phase!=Phase::Planning || !available(i) || !std::isfinite(x+y+z)) return false;
     // Keep native gadget sockets even where the environment lacks a box.
-    bool layer=false,supported=false;
-    for(auto& f:floors) if(std::abs(f.z-z)<1){
-        layer=true;
-        if(f.contains(x,y)){supported=true;break;}
-    }
-    if(layer && !supported){
+    bool supported=!scene || (std::any_of(layers.begin(),layers.end(),[z](float h){
+        return std::abs(h-z)<1;
+    }) && hasFloor(x,y,z,i));
+    if(!supported){
         for(auto id:tools){
             auto& slot=world.actors[id];
             if(std::abs(slot.z-z)<1 && std::hypot(slot.x-x,slot.y-y)<1){supported=true;break;}
@@ -145,7 +164,10 @@ bool Mission::canPlace(unsigned i,float x,float y,float z) const {
     for(unsigned j=0;j<world.count;++j){
         const auto& other=layout[j];
         if(i==j || world.actors[j].parent==i || !other.visible || other.kind[0]=='E' || other.kind.rfind("CU",0)==0) continue;
-        if(std::abs(other.z-z)<32 && std::hypot(other.x-x,other.y-y)<38) return false;
+        // A demolition charge fits against a breakable face. Keep its
+        // center clear of the block and retain full spacing for other pairs.
+        float clearance=layout[i].kind=="U0197A" && breakable(other.kind)?30.f:38.f;
+        if(std::abs(other.z-z)<32 && std::hypot(other.x-x,other.y-y)<clearance) return false;
     }
     return true;
 }
@@ -160,6 +182,7 @@ bool Mission::place(unsigned i,float x,float y,float z){
     }
     item.x=x;item.y=y;item.z=z;item.visible=true;
     world.actors[i].stored=false;
+    if(item.kind=="U0016") collectSurfaces();
     reset();
     emit(Cue::Place);
     return true;
@@ -244,6 +267,7 @@ void Mission::apply(const World& plan){
     // the caller releases the solution buffer.
     for(auto& [i,name]:aliases) std::swap(world.actors[i].name,name);
     world.wire(plan);
+    collectSurfaces();
     for(auto& [i,name]:aliases) std::swap(world.actors[i].name,name);
 }
 void Mission::collide(Walker& w){
@@ -343,7 +367,14 @@ void Mission::reset(){
     }
 }
 void Mission::collectSurfaces(){
-    surfaces.clear();walls.clear();hazards.clear();
+    surfaces.clear();walls.clear();hazards.clear();layers.clear();
+    for(auto& floor:floors) layers.push_back(floor.z);
+    for(auto id:tools) layers.push_back(world.actors[id].z);
+    for(auto& o:layout) if(o.visible){
+        if(o.kind=="U0016") layers.push_back(o.z+144);
+        if(o.kind=="OG0049") layers.push_back(o.z+216);
+        if(o.kind=="OG0063") layers.push_back(o.z);
+    }
     if(!scene) return;
     for(auto& item:layout){
         if(!item.visible || (item.kind[0]!='E' && item.kind!="U0016" && item.kind!="OG0063" && item.kind!="OG0049")) continue;
@@ -357,6 +388,7 @@ void Mission::collectSurfaces(){
             auto& v=entry.second.vertices;
             for(size_t j=0;j+2<v.size();j+=3){
                 Surface s{};Wall face{};
+                s.owner=unsigned(&item-layout.data());
                 bool flat=true;
                 for(int i=0;i<3;++i){
                     auto& p=v[j+i];
@@ -370,13 +402,19 @@ void Mission::collectSurfaces(){
                     if(flat) hazards.emplace_back(s,entry.second.hazard);
                     continue;
                 }
-                if(flat) surfaces.push_back(s);else walls.push_back(face);
+                if(flat){
+                    surfaces.push_back(s);
+                    // A FIN-only tread can be absent from every DDEnv box.
+                    float z=36.f*std::round(s.z/36.f);
+                    if(std::abs(z-s.z)<1 && item.kind[0]=='E') layers.push_back(z);
+                }else walls.push_back(face);
             }
         }
     }
+    std::sort(layers.begin(),layers.end());
+    layers.erase(std::unique(layers.begin(),layers.end()),layers.end());
 }
 void Mission::build(){
-    collectSurfaces();
     edges.resize(world.count);
     for(unsigned i=0;i<world.count;++i){
         edges[i].fill(world.count);

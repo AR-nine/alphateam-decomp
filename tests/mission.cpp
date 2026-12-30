@@ -362,6 +362,7 @@ int main(int argc,char** argv){
         unsigned fallingFrames=0,foliageFrames=0;
         CHECK(!supportedAt(-220,-410));
         CHECK(!plan.canPlace(plan.inventory().front(),-220,-410,108));
+        CHECK(!plan.canPlace(plan.inventory().front(),-220,-410,12345));
         plan.run();
         for(int i=0;i<600;++i){
             plan.tick();

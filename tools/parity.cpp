@@ -13,7 +13,6 @@ struct Trial {
     std::unique_ptr<World> world=std::make_unique<World>();
     std::vector<Instance> objects;
     std::unique_ptr<Mission> mission;
-    std::vector<Platform> floors;
     Trial(Bytes data,Scene& scene){
         if(!world->parse(data)) throw std::runtime_error("Bad PUZ");
         for(unsigned i=0;i<world->count;++i){
@@ -21,35 +20,37 @@ struct Trial {
             if(o.kind=="CU0001" || o.kind=="CU0003") o.visible=false;
             if(o.visible) scene.load(o.kind);
         }
-        floors=scene.platforms(objects);
         mission=std::make_unique<Mission>(*world,objects,&scene);
     }
     // Try an edit sequence through the same rules as gameplay. Failure is
     // evidence against this sequence only, not proof of an impossible puzzle.
     std::string edit(const Trial& goal,bool rebuild){
         auto& m=*mission;
-        const auto& tools=m.inventory();
+        auto tools=m.inventory();
+        // Lift the payload first, then rebuild from the ground up.
+        std::stable_sort(tools.begin(),tools.end(),[&](unsigned a,unsigned b){
+            return objects[a].z>objects[b].z;
+        });
         for(auto i:tools){
             auto& a=objects[i];
             auto& b=goal.objects[i];
             if(a.visible && (rebuild || !b.visible || a.x!=b.x || a.y!=b.y || a.z!=b.z) && !m.store(i)) return "store";
         }
+        std::stable_sort(tools.begin(),tools.end(),[&](unsigned a,unsigned b){
+            return goal.objects[a].z<goal.objects[b].z;
+        });
         for(auto i:tools){
             auto& dest=goal.objects[i];
             if(!dest.visible) continue;
             if(!objects[i].visible && !m.place(i,dest.x,dest.y,dest.z)){
                 std::string detail=dest.kind+":"+std::to_string(i)+":"+std::to_string(int(dest.x))
                     +":"+std::to_string(int(dest.y))+":"+std::to_string(int(dest.z));
-                bool layer=false,support=false;
-                for(auto& p:floors) if(std::abs(p.z-dest.z)<1){
-                    layer=true;
-                    support|=p.contains(dest.x,dest.y);
-                }
+                bool support=m.hasFloor(dest.x,dest.y,dest.z,i);
                 for(auto id:tools){
                     auto& a=world->actors[id];
                     if(std::abs(a.z-dest.z)<1 && std::hypot(a.x-dest.x,a.y-dest.y)<1) support=true;
                 }
-                return (layer && !support?"floor:":"occupied:")+detail;
+                return (!support?"floor:":"occupied:")+detail;
             }
             if(m.negative(i)!=goal.mission->negative(i) && !m.reverse(i)) return "polarity";
             auto yaw=[](const Instance& o){return o.angle*o.az;};
@@ -133,6 +134,7 @@ int main(int argc,char** argv){
     if(std::adjacent_find(names.begin(),names.end())!=names.end()) return 7;
     std::ofstream out(argv[2]);
     out<<"id,stock,stock_win,imported,open,win,replay_equal,edit,edited,edited_win,turn_one,turn_wins,minimal,minimal_result,minimal_win,stock_links,import_links,empty,empty_win,removed,captive,stock_move,stock_cell_signal,import_move,import_cell_signal,empty_move,empty_cell_signal\n";
+    bool valid=true;
     for(auto& name:names){
         Scene scene(assets,nullptr);
         auto data=hal::member(archive,name.c_str());
@@ -163,6 +165,16 @@ int main(int argc,char** argv){
             ++turns;
             wins+=variant.run()==int(Phase::Complete);
         }
+        auto premature=[](const Trial& t){
+            return t.captiveMoved && (!t.cellActivated || t.captiveMoved<t.cellActivated);
+        };
+        if(!same || action!="ok" || changes!="ok" || playedMinimal!=applied || played!=applied ||
+           noTools==int(Phase::Complete) || premature(stock) || premature(imported) ||
+           premature(empty) || premature(edited) || premature(minimal) ||
+           (imported.captive!="-" && (!imported.cellActivated || !imported.captiveMoved))){
+            std::fprintf(stderr,"Layout or release mismatch in %s\n",name.c_str());
+            valid=false;
+        }
         out<<name.substr(0,5)<<','<<normal<<','<<stock.firstWin<<','<<applied<<','<<imported.firstOpen
            <<','<<win<<','<<same<<','<<action<<','<<played<<','<<edited.firstWin<<','<<turns<<','<<wins<<','<<changes<<','<<playedMinimal<<','<<minimal.firstWin
            <<','<<stock.world->linkCount<<','<<imported.world->linkCount<<','<<noTools<<','<<empty.firstWin
@@ -170,5 +182,5 @@ int main(int argc,char** argv){
            <<','<<imported.captiveMoved<<','<<imported.cellActivated<<','<<empty.captiveMoved<<','<<empty.cellActivated
            <<std::endl;
     }
-    return out?0:5;
+    return out && valid?0:5;
 }

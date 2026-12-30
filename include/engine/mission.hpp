@@ -26,7 +26,8 @@ class Mission {
     std::vector<Instance> layout;
     const Scene* scene;
     std::vector<Platform> floors;
-    struct Surface {float x[3],y[3],z;};
+    struct Surface {float x[3],y[3],z;unsigned owner;};
+    std::vector<float> layers;
     std::vector<Surface> surfaces;
     using Wall=std::array<std::array<float,3>,3>;
     std::vector<Wall> walls;
@@ -111,6 +112,8 @@ public:
     bool connect(const std::vector<unsigned>& path);
     bool negative(unsigned i) const {return i<world.count && world.actors[i].negative;}
     bool store(unsigned i);
+    const auto& placementLayers() const {return layers;}
+    bool hasFloor(float x,float y,float z,unsigned ignore=512) const;
     bool canPlace(unsigned,float,float,float) const;
     bool place(unsigned i,float x,float y,float z);
     bool consume(Cue);

@@ -20,10 +20,10 @@ bool Toolbox::locate(float x,float y,const Matrix& v,Point& best) const {
         auto p=ray(slot.z);
         if(std::hypot(p.x-slot.x,p.y-slot.y)<=12) {best=slot;return true;}
     }
-    for(const auto& floor:floors){
-        if(found && floor.z<=best.z) continue;
-        auto p=ray(floor.z);
-        if(floor.contains(p.x,p.y)){best=p;found=true;}
+    for(float z:mission.placementLayers()){
+        if(found && z<=best.z) continue;
+        auto p=ray(z);
+        if(mission.hasFloor(p.x,p.y,z)){best=p;found=true;}
     }
     return found;
 }
