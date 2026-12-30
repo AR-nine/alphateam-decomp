@@ -4,9 +4,9 @@
 
 An independent C++17 project exploring the formats and runtime of **LEGO Alpha Team (Windows, 2000)**. The SDL2 and OpenGL 3.3 prototype loads the original textured environment and actor meshes from your own copy of the game.
 
-## Iteration 7
+## Iteration 8
 
-The campaign regression now completes **39 of 51** missions with the supplied layouts, up from 20. The 111 PUZ entries also include variants and non-campaign scenes. See the [report](ITERATION_7_REPORT.md) for remaining failures.
+Dash and Teevee now use FIN idle and gesture tracks in HQ. The campaign test clears **51 of 51** missions, up from 39, within 600 ticks per trial using supplied layouts where available. The separate OpenGL check draws 111 scenes including variants. See the [mission breakdown](ITERATION_8_REPORT.md).
 
 Start `alpha` without a mission to play the intro and enter HQ. Passing a PUZ name opens it directly. F3 toggles diagnostic links. Esc opens the mission browser. A star marks a completed campaign mission. Next Mission skips presets and returns to HQ after the finale.
 
