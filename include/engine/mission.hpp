@@ -41,6 +41,8 @@ public:
     const std::vector<unsigned>& inventory() const {return tools;}
     bool available(unsigned i) const;
     bool reverse(unsigned);
+    const World& data() const {return world;}
+    bool connect(const std::vector<unsigned>& path);
     bool negative(unsigned i) const {return i<world.count && world.actors[i].negative;}
     bool store(unsigned i);
     bool place(unsigned i,float x,float y,float z);

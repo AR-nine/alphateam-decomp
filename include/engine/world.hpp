@@ -5,6 +5,9 @@ using hal::Bytes;
 struct Actor {
     Bytes kind,name,tag,target,ends[2],driver,route;
     unsigned parent;
+    enum Port : unsigned { Power=1, Belt=2, Rope=4 };
+    unsigned outputs,inputs;
+    bool pulley;
     unsigned required,received;
     bool solver,on,mobile,stored,negative;
     int x,y,z;

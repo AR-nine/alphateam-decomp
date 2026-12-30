@@ -98,6 +98,18 @@ int main(){
     CHECK(world.solved && world.links[0].speed==-1);
     drive.reset();
     CHECK(!world.solved && world.links[1].progress==0);
+    auto manual=load(
+        "U0078;winch;0;0;0;0;0;0;1;S;RopeSource;hook;S;Tagname;start;\n"
+        "U0074;roller;200;0;0;0;0;0;1;S;RopeThrough;;\n"
+        "OG0053;pull;300;0;0;0;0;0;1;S;RopeSink;port;S;Activate;gate;\n"
+        "OG0051;door;600;0;0;0;0;0;1;S;Tagname;gate;S;Goal;x;\n");
+    CHECK(!manual.connect({0,1,0}) && !manual.connect({0,3}));
+    CHECK(manual.connect({0,1,2}) && world.linkCount==1);
+    CHECK(world.signal("start"));
+    for(int i=0;i<8;++i) manual.tick();
+    CHECK(world.solved);
+    CHECK(manual.connect({0,1,2}) && world.linkCount==0);
+    CHECK(!world.solved);
     auto nested=load(
         "U0004;board;10;20;36;0;0;0;1;\n"
         "\t:0:T0011;passenger;60;20;72;0;0;0;1;S;Solver;x;\n");

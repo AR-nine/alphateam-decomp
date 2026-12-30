@@ -72,6 +72,22 @@ int main(int argc,char** argv) try {
             current=(current+1)%total;
             continue;
         }
+        // Some saved layouts omit the solver tag even when several agents move.
+        auto suffix=levels[current].find("_SOLVED.PUZ");
+        if(suffix!=std::string::npos){
+            auto base=std::make_unique<engine::World>();
+            auto original=levels[current].substr(0,suffix)+".PUZ";
+            bool assigned=false;
+            for(unsigned i=0;i<world.count;++i) assigned|=world.actors[i].solver;
+            if(!assigned && base->parse(resources.get("Etc.pac",original.c_str()))){
+                for(unsigned i=0;i<base->count;++i) if(base->actors[i].solver){
+                    auto id=base->actors[i].name;
+                    std::string key(reinterpret_cast<const char*>(id.data),id.size);
+                    for(unsigned j=0;j<world.count;++j)
+                        if(id && hal::equal(world.actors[j].name,key.c_str())) world.actors[j].solver=true;
+                }
+            }
+        }
         std::printf("level=%s actors=%u\n",levelName,unsigned(world.count));
         unsigned missing=0;
         engine::Scene scene(resources,host.get());
@@ -181,6 +197,7 @@ int main(int argc,char** argv) try {
                 bool selected=toolbox.selected>=0 && mission->inventory()[toolbox.selected]==i;
                 if(obj.visible) scene.draw(obj.kind,obj.matrix(),selected?1.f:world.actors[i].active?.7f:0,obj.playback);
             }
+            hud->wires(*mission,toolbox,objects,engine::camera(cx,cy,zoom));
             hud->draw(levelName,*mission,toolbox,objects);
         };
         auto soundtrack=[&](){

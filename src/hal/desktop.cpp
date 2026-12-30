@@ -222,6 +222,7 @@ public:
                 auto key=event.key.keysym.sym;
                 if(key>=SDLK_1 && key<=SDLK_9) result.slot=key-SDLK_0;
                 if(key==SDLK_TAB) result.cycle=event.key.keysym.mod & KMOD_SHIFT?-1:1;
+                if(key==SDLK_l) result.link=true;
                 if(key==SDLK_p) result.reverse=true;
                 if(key==SDLK_q) result.rotate=true;
                 if(key==SDLK_e) result.put=true;
@@ -250,7 +251,7 @@ public:
             if(event.type==SDL_CONTROLLERBUTTONDOWN && event.cbutton.button==SDL_CONTROLLER_BUTTON_A)
                 result.activate=true;
         }
-        if(!mouse && (result.put || result.remove || result.rotate)){
+        if(!mouse && (result.put || result.remove || result.rotate || result.link)){
             int x,y,w,h;
             SDL_GetMouseState(&x,&y);
             SDL_GetWindowSize(window,&w,&h);

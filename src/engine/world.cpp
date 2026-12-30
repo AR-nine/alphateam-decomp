@@ -75,6 +75,13 @@ bool World::parse(Bytes puz){
             if(equal(key,"Orientation")) a.negative=equal(value,"neg");
             if(!equal(type,"S")) continue;
             if(equal(key,"Solver")) a.solver=true;
+            if(equal(key,"ElectricSource")) a.outputs|=Actor::Power;
+            if(equal(key,"ElectricSink")) a.inputs|=Actor::Power;
+            if(equal(key,"BeltSource") || equal(key,"BeltSinkSource")) a.outputs|=Actor::Belt;
+            if(equal(key,"BeltSink") || equal(key,"BeltSinkSource")) a.inputs|=Actor::Belt;
+            if(equal(key,"RopeSource") || equal(key,"RopeEnd")) a.outputs|=Actor::Rope;
+            if(equal(key,"RopeSink") || equal(key,"RopeEnd")) a.inputs|=Actor::Rope;
+            if(equal(key,"RopeThrough")) a.pulley=true;
             if(equal(key,"Act")) a.route=value;
             if(equal(key,"DriveActor")) a.driver=value;
             if(equal(key,"Actor1")) a.ends[0]=field(value,'-');

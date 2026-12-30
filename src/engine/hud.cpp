@@ -1,5 +1,6 @@
 #include "engine/hud.hpp"
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 namespace engine {
 namespace {
@@ -62,7 +63,8 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
     quad(panels,0,614,1152,106,ink,0,0,0,0,.96f);
     text(16,637,14,cyan,"TOOLBOX   "+std::to_string(tools.size()));
     if(tools.size()>Toolbox::perPage && plan) text(145,636,12,gold,"NEXT");
-    if(box.invalid) text(214,637,13,red,"NO SPACE   /   CHOOSE A FREE FLOOR TILE");
+    if(box.invalid) text(214,637,13,red,"INVALID TARGET   /   TRY ANOTHER POSITION OR PORT");
+    else if(!box.route.empty()) text(214,637,13,gold,"L   ADD PULLEY OR ENDPOINT      C   CANCEL");
     else if(plan) text(210,637,12,white,"TAB  SELECT    E  PLACE    Q  TURN    P  FLIP    L  LINK    DEL  STORE    C  CANCEL");
     else text(214,637,13,muted,"PLAN LOCKED");
     text(954,637,13,gold,plan?"SPACE   START":"R   RESET");
@@ -79,6 +81,30 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
     if(tools.empty()) text(16,690,15,muted,"NO MOVABLE GADGETS");
     renderer.overlay(0,panels);
     renderer.overlay(atlas,letters);
+}
+void Hud::wires(const Mission& m,const Toolbox& box,const std::vector<Instance>& objects,const Matrix& view){
+    panels.clear();
+    const auto& w=m.data();
+    auto route=[&](const unsigned* ids,unsigned count,unsigned color){
+        float x=0,y=0;
+        for(unsigned i=0;i<count;++i) if(!objects[ids[i]].visible) return;
+        for(unsigned i=0;i<count;++i){
+            const auto& a=objects[ids[i]];
+            auto project=[&](int row){return view[row]*a.x+view[row+4]*a.y+view[row+8]*(a.z+24)+view[row+12];};
+            float u=576*(1+project(0)),v=360*(1-project(1));
+            if(i){
+                float dist=std::min(2000.f,std::hypot(u-x,v-y));
+                for(float j=0;j<dist;j+=6) quad(panels,x+(u-x)*j/dist,y+(v-y)*j/dist,3,3,color);
+            }
+            quad(panels,u-3,v-3,7,7,color);x=u;y=v;
+        }
+    };
+    for(unsigned i=0;i<w.linkCount;++i){
+        auto& link=w.links[i];
+        route(link.path,link.size,link.progress==link.size?0x72ff8b:link.rope?gold:link.belt?0xf68e64:cyan);
+    }
+    route(box.route.data(),unsigned(box.route.size()),white);
+    if(!panels.empty()) renderer.overlay(0,panels);
 }
 void Hud::menu(const Menu& m,bool muted){
     panels.clear();letters.clear();

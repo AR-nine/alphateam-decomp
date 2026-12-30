@@ -76,6 +76,32 @@ bool Mission::consume(Cue cue){
 bool Mission::available(unsigned i) const {
     return std::find(tools.begin(),tools.end(),i)!=tools.end();
 }
+bool Mission::connect(const std::vector<unsigned>& path){
+    if(phase!=Phase::Planning || path.size()<2 || path.size()>12) return false;
+    for(size_t j=0;j<path.size();++j){
+        unsigned index=path[j];
+        if(index>=world.count || !layout[index].visible || std::count(path.begin(),path.end(),index)>1) return false;
+        if(j && j+1<path.size() && !world.actors[index].pulley) return false;
+    }
+    auto type=world.actors[path.front()].outputs & world.actors[path.back()].inputs;
+    if(!type || (path.size()>2 && !(type&Actor::Rope))) return false;
+    for(unsigned i=0;i<world.linkCount;++i){
+        auto& link=world.links[i];
+        if(link.size==path.size() && std::equal(path.begin(),path.end(),link.path)){
+            link=world.links[--world.linkCount];
+            reset();emit(Cue::Click);return true;
+        }
+    }
+    if(world.linkCount>=128) return false;
+    auto& link=world.links[world.linkCount++];
+    link={};
+    link.size=unsigned(path.size());
+    link.rope=(type&Actor::Rope)!=0;
+    link.belt=(type&Actor::Belt)!=0;
+    std::copy(path.begin(),path.end(),link.path);
+    reset();emit(Cue::Place);
+    return true;
+}
 bool Mission::reverse(unsigned i){
     if(phase!=Phase::Planning || !available(i)) return false;
     auto& k=layout[i].kind;

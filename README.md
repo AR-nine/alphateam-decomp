@@ -4,7 +4,7 @@
 
 An independent C++17 project exploring the formats and runtime of **LEGO Alpha Team (Windows, 2000)**. The SDL2 and OpenGL 3.3 prototype loads the original textured environment and actor meshes from your own copy of the game.
 
-**Iteration 4** adds a movable gadget inventory, an in-game HUD using the original FNT2 font, and cooperative simulation at 60 Hz. All 111 PUZ files loaded in the tested edition. Across 51 distinct episode missions, 15 reached the exit within 600 ticks using supplied solution layouts. Collision and gadget behavior remain approximate. See the [compatibility report in Russian](ITERATION_4_REPORT.md).
+**Iteration 5** adds a pause menu, local stereo music loops and drive connections. All 111 PUZ entries loaded. With supplied layouts, 20 of 51 episode missions reached the exit within 600 ticks, up from 15. Placement and mechanics are still approximate. See the [compatibility report in Russian](ITERATION_5_REPORT.md).
 
 ## Build and test without game files
 
@@ -77,7 +77,13 @@ With extracted_game in the working directory or in an ancestor of the executable
 ./build/windows/alpha.exe --audit
 ```
 
-Use PageUp and PageDown to cycle through the archive. The title bar displays the mission, catalog position and simulation state. Switching discards the current plan. Solution variants follow standard entries. Select an _SOLVED.PUZ directly to play a prepared layout. The tour displays five consecutive scenes. The audit loads the full catalog without a window and runs two 600-tick trials per scene, first from the original layout and then with matching solution gadgets when available. Its exit status checks loading. Inspect the trial lines for completion.
+Use PageUp and PageDown to cycle through the archive. The title bar displays the mission, catalog position and simulation state. Switching discards the current plan. Solution variants follow standard entries. Select an _SOLVED.PUZ directly to play a prepared layout. The tour displays five consecutive scenes. The audit loads the full catalog without a window and runs two 600-tick trials per scene, first from the original layout and then with matching solution gadgets and connectors when available. Its exit status checks loading. Inspect the trial lines for completion.
+
+### Pause and browse
+
+Press Esc to pause or resume. Choose an episode with 1–4 or Left/Right, and use 0 for all 111 files. Select with Up/Down or the wheel, page with PageUp/PageDown and load with Enter or a click. In the menu, R reloads the original layout of the selected game session. Use Quit to exit. Outside the menu, R restores your edited plan.
+
+M toggles local music. The mixer loops BUILD during planning and GO during simulation, using stereo PCM from your Audio.pac. Try `./build/windows/alpha.exe M4060_SOLVED.PUZ` and press Space to see the winch and belt chain.
 
 ## Toolbox
 
@@ -92,13 +98,15 @@ Each card represents one unlocked U-series actor. FIELD means it is placed, STOR
 | Cancel selection | C |
 | Run or return to planning | Space, R to reset |
 
-Placement snaps to a 10-unit grid on horizontal scene triangles near gameplay heights. Occupied positions are rejected. Reset preserves your layout until you switch missions. The HUD displays the filename and phase. Step sounds use a shortened THUD sample. To check local audio metadata and print episode totals, run `python tools/compatibility.py build/windows/alpha.exe ./extracted_game`.
+To connect devices, point at a source and press L. Press L over each pulley in order, then over a compatible destination. Repeat the same path to disconnect. C cancels the pending path. Dotted lines show electrical connections in cyan, ropes in yellow, belts in orange and completed transfers in green. P reverses the selected supported device.
+
+Placement uses original PUZ anchors plus a 10-unit XY grid on DDEnv collision boxes near 36-unit elevation steps. Occupied positions are rejected. Reset preserves your layout until you switch missions. The HUD displays the filename and phase. Step sounds use a shortened THUD sample. To check local audio metadata and print episode totals, run `python tools/compatibility.py build/windows/alpha.exe ./extracted_game`.
 
 ## Play M1010
 
 1. Click a yellow direction tile to rotate it clockwise. Leave the upper tile pointing down and turn the lower one left. Clicking the wall panel previews the door signal.
 2. Press Space, Enter or controller A to run. The agent follows the tiles, presses the button and waits for the door. The title bar shows the current phase.
-3. Press R to return to planning with the tile directions preserved. Arrow keys pan, the wheel zooms and Esc exits.
+3. Press R to return to planning with the tile directions preserved. Arrow keys pan, the wheel zooms and Esc opens the menu.
 
 Run **alpha --headless ./extracted_game M1010.PUZ** for a 300-tick trial using a matching _SOLVED layout when available. Use **--smoke** in place of **--headless** for a five-second graphics check. It writes frame.bmp, run.bmp and finish.bmp in the working directory. Use a build directory for these local screenshots. CTest adds the input and graphical checks when configured with -DGRAPHICS_TESTS=ON and -DGAME_DATA pointing to your files. A live OpenGL display is required.
 

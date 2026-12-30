@@ -49,7 +49,7 @@ bool Toolbox::drop(unsigned id,float x,float y,const Matrix& v){
 }
 void Toolbox::handle(const hal::Input& in,const Matrix& v){
     if(mission.state()!=Phase::Planning || in.reset || in.cancel || in.activate){
-        selected=-1;invalid=false;return;
+        route.clear();selected=-1;invalid=false;return;
     }
     auto& items=mission.inventory();
     int n=int(items.size());
@@ -57,7 +57,7 @@ void Toolbox::handle(const hal::Input& in,const Matrix& v){
     if(in.slot>0 && in.slot<=n) selected=in.slot-1;
     if(in.cycle || in.slot) invalid=false;
     if(in.reverse && selected>=0) invalid=!mission.reverse(items[selected]);
-    if(!in.click && !in.put && !in.remove && !in.rotate) return;
+    if(!in.click && !in.put && !in.remove && !in.rotate && !in.link) return;
     invalid=false;
     if(in.y<=-.70555f && in.y>-.8f && in.click){
         if(in.x<-.64f && n>perPage) selected=first()+perPage<n?first()+perPage:0;
@@ -76,11 +76,24 @@ void Toolbox::handle(const hal::Input& in,const Matrix& v){
     float best=.065f*.065f;
     for(unsigned i=0;i<objects.size();++i){
         auto& o=objects[i];
-        if(!o.visible || !mission.editable(i)) continue;
+        const auto& a=mission.data().actors[i];
+        bool port=route.empty()?a.outputs!=0:(a.pulley || a.inputs!=0);
+        if(!o.visible || !(in.link?port:mission.editable(i))) continue;
         float z=o.z+(o.kind=="OG0004"?20:4);
         float dx=(v[0]*o.x+v[4]*o.y+v[8]*z+v[12]-in.x)*1.6f;
         float dy=v[1]*o.x+v[5]*o.y+v[9]*z+v[13]-in.y;
         if(dx*dx+dy*dy<best){best=dx*dx+dy*dy;pick=i;}
+    }
+    if(in.link){
+        selected=-1;
+        if(pick==objects.size() || route.size()>=12){invalid=true;return;}
+        if(std::find(route.begin(),route.end(),pick)!=route.end()){route.clear();return;}
+        route.push_back(pick);
+        if(route.size()>1 && !mission.data().actors[pick].pulley){
+            invalid=!mission.connect(route);
+            route.clear();
+        }
+        return;
     }
     unsigned id=selected>=0?items[selected]:pick;
     if(in.remove){

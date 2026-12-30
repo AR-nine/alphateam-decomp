@@ -10,6 +10,7 @@ class Hud {
     void text(float,float,float,unsigned,const std::string&);
 public:
     Hud(Resources,hal::IRenderer&);
+    void wires(const Mission&,const Toolbox&,const std::vector<Instance>&,const Matrix&);
     void menu(const Menu&,bool muted);
     void draw(const std::string&,const Mission&,const Toolbox&,const std::vector<Instance>&);
 };

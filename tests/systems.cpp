@@ -1,4 +1,5 @@
 #include "engine/mission.hpp"
+#include "engine/menu.hpp"
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -8,6 +9,23 @@ static bool parse(World& w,const std::string& s){
     return w.parse({reinterpret_cast<const uint8_t*>(s.data()),uint32_t(s.size())});
 }
 int main(){
+    std::vector<std::string> names={"CREDITS.PUZ","M1010.PUZ","M4060.PUZ","M4060_SOLVED.PUZ"};
+    Menu menu(names);
+    hal::Input key{};
+    key.menu=true;
+    CHECK(menu.input(key,1)==Menu::Action::None && menu.open && menu.choice()==1);
+    key={};key.slot=4;menu.input(key,1);
+    CHECK(menu.matches.size()==2 && menu.choice()==2);
+    key={};key.vertical=1;key.activate=true;
+    CHECK(menu.input(key,1)==Menu::Action::Choose && menu.choice()==3);
+    key={};key.slot=2;key.activate=true;
+    CHECK(menu.input(key,1)==Menu::Action::None && menu.matches.empty());
+    key={};key.all=true;key.reset=false;menu.input(key,1);
+    CHECK(menu.matches.size()==4);
+    key={};key.reset=true;
+    CHECK(menu.input(key,1)==Menu::Action::Restart);
+    key={};key.menu=true;
+    CHECK(menu.input(key,1)==Menu::Action::Resume && !menu.open);
     World world{};
     // Different ordering, three elevations, a nested actor, a decoy outside the lane.
     std::string level=

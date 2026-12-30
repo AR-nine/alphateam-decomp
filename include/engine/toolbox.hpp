@@ -9,6 +9,7 @@ class Toolbox {
     std::vector<Platform> floors;
     bool drop(unsigned,float,float,const Matrix&);
 public:
+    std::vector<unsigned> route;
     int selected=-1;
     bool invalid=false;
     static constexpr int perPage=9;
