@@ -85,7 +85,7 @@ int main(int argc,char** argv){
     CHECK(m.state()==Phase::Blocked && !m.open() && !world.solved);
     m.reset();
     m.select(lower);
-    CHECK(m.consume(Cue::Tile));
+    CHECK(m.consume(Cue::Rotate));
     m.run();
     int button=0,door=0,arrived=0;
     for(int tick=1;tick<=300;++tick){
@@ -115,7 +115,19 @@ int main(int argc,char** argv){
         input.x=-500*view[0]-90*view[4];
         input.y=-500*view[1]-90*view[5]+108*view[9];
         box.handle(input,view);
+        CHECK(plan.consume(engine::Cue::Place));
         CHECK(!box.invalid && list[id].visible && list[id].x==-500 && list[id].y==-90);
+        input={};input.click=true;input.x=-.9f;input.y=-.9f;
+        box.handle(input,view);
+        CHECK(box.selected==0);
+        input={};input.rotate=true;
+        box.handle(input,view);
+        CHECK(plan.consume(engine::Cue::Rotate));
+        input={};input.click=true;input.x=.99f;input.y=.8f;
+        box.handle(input,view);
+        CHECK(box.invalid && list[id].x==-500);
+        plan.run();plan.reset();
+        CHECK(list[id].visible && list[id].x==-500 && list[id].y==-90);
     }
     return 0;
 }

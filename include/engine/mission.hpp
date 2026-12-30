@@ -2,7 +2,7 @@
 #include "engine/scene.hpp"
 namespace engine {
 enum class Phase { Planning, Running, Blocked, Complete };
-enum class Cue { Click, Tile, Button, Door, Step, Jump, Laser, Belt, Count };
+enum class Cue { Click, Tile, Button, Door, Step, Jump, Laser, Belt, Place, Rotate, Victory, Fail, Explode, Warp, Invalid, Count };
 const char* soundName(Cue);
 class Mission {
     struct Walker {

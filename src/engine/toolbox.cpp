@@ -71,7 +71,12 @@ void Toolbox::handle(const hal::Input& in,const Matrix& v){
     if(in.cycle || in.slot) invalid=false;
     if(!in.click && !in.put && !in.remove && !in.rotate) return;
     invalid=false;
-    if(in.y<-.80f && !in.put && !in.rotate){
+    if(in.y<=-.70555f && in.y>-.8f && in.click){
+        if(in.x<-.64f && n>perPage) selected=first()+perPage<n?first()+perPage:0;
+        return;
+    }
+    if(in.y>=.86667f) return;
+    if(in.y<=-.80f && !in.put && !in.rotate){
         int item=first()+int((in.x+1)*.5f*perPage);
         if(item>=0 && item<n){
             if(in.remove) mission.store(items[item]);

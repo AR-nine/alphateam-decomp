@@ -27,7 +27,8 @@ struct GL {
     std::vector<Buffer> buffers;
     std::vector<U> textures;
     U program=0,white=0;
-    int camera,model,glow;
+    int camera,model,glow,ui;
+    int stream=-1;
     decltype(proc<void,U>("")) bindArray=proc<void,U>("glBindVertexArray");
     PFNGLUNIFORMMATRIX4FVPROC matrix=proc<void,int,int,unsigned char,const float*>("glUniformMatrix4fv");
     PFNGLUNIFORM1FPROC scalar=proc<void,int,float>("glUniform1f");
@@ -53,9 +54,11 @@ layout(location=2) in vec2 texCoord;
 layout(location=3) in vec2 lmCoord;
 layout(location=4) in vec4 tint;
 uniform mat4 camera,model;
+uniform int hud;
 out vec2 uv,lm;
 out vec4 shade;
 void main(){
+    if(hud!=0){gl_Position=vec4(position,1);shade=tint;uv=texCoord;lm=vec2(0);return;}
     vec4 world=model*vec4(position,1);
     gl_Position=camera*world;
     vec3 n=normalize(mat3(transpose(inverse(model)))*normal);
@@ -67,11 +70,13 @@ void main(){
         const char* frag=R"(#version 330 core
 uniform sampler2D albedo,lightmap;
 uniform float glow;
+uniform int hud;
 in vec2 uv,lm;
 in vec4 shade;
 out vec4 color;
 void main(){
     vec4 s=texture(albedo,uv)*shade;
+    if(hud!=0){color=s;return;}
     if(s.a<0.1) discard;
     vec3 lit=s.rgb*(0.54+0.53*texture(lightmap,lm).rgb);
     color=vec4(lit+glow*vec3(0.15,0.55,0.26),s.a);
@@ -89,6 +94,7 @@ void main(){
         proc<void,U>("glUseProgram")(program);
         auto location=proc<int,U,const char*>("glGetUniformLocation");
         auto sampler=proc<void,int,int>("glUniform1i");
+        ui=location(program,"hud");
         camera=location(program,"camera");
         model=location(program,"model");
         glow=location(program,"glow");
@@ -150,7 +156,7 @@ void main(){
             proc<void,int,const U*>("glDeleteBuffers")(1,&b.vbo);
             proc<void,int,const U*>("glDeleteVertexArrays")(1,&b.vao);
         }
-        buffers.clear();
+        buffers.clear();stream=-1;
     }
     ~GL(){
         clear();
@@ -200,7 +206,7 @@ public:
         SDL_Quit();
     }
     void title(const char* text) override { SDL_SetWindowTitle(window,text); }
-    void clearScene() override {gl->clear();}
+    void clearScene() override {if(sound) Mix_HaltChannel(-1);gl->clear();}
     Input poll() override {
         Input result{};
         bool mouse=false;
@@ -261,6 +267,25 @@ public:
         if(vertices.size()!=size_t(buffer.count)) throw std::runtime_error("Changed mesh topology");
         proc<void,U,U>("glBindBuffer")(GL_ARRAY_BUFFER,buffer.vbo);
         proc<void,U,GLsizeiptr,const void*,U>("glBufferData")(GL_ARRAY_BUFFER,vertices.size()*sizeof(Vertex),vertices.data(),GL_STREAM_DRAW);
+    }
+    void overlay(unsigned texture,const std::vector<Vertex>& vertices) override {
+        if(vertices.empty()) return;
+        if(gl->stream<0) gl->stream=int(gl->geometry(vertices));
+        else {
+            gl->buffers.at(gl->stream).count=int(vertices.size());
+            update(gl->stream,vertices);
+        }
+        auto uniform=proc<void,int,int>("glUniform1i");
+        glDisable(GL_DEPTH_TEST);
+        if(texture){
+            gl->active(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D,texture);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+        }
+        uniform(gl->ui,1);
+        gl->draw(gl->stream,texture,0,Matrix{},0);
+        uniform(gl->ui,0);
+        glEnable(GL_DEPTH_TEST);
     }
     void begin(const Matrix& view) override {
         glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);

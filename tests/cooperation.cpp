@@ -26,6 +26,7 @@ int main(){
     CHECK(world.actors[4].received==1 && !both.open() && both.state()==Phase::Running);
     for(int i=0;i<100;++i) both.tick();
     CHECK(world.actors[4].received==2 && both.open() && both.state()==Phase::Complete);
+    CHECK(both.consume(Cue::Victory));
     auto collision=load(
         "T0011;a;0;0;0;0;0;0;1;S;Solver;x;\n"
         "T0013;b;0;-200;0;3.14159;0;0;1;F;Momentum;1;\n"
@@ -35,7 +36,7 @@ int main(){
         collision.tick();
         CHECK(actors[0].y-actors[1].y>=26);
     }
-    CHECK(collision.state()==Phase::Blocked);
+    CHECK(collision.state()==Phase::Blocked && collision.consume(Cue::Fail));
     std::string path=
         ";a;0;0;0;0;0;0;1;S;Solver;x;\n"
         "OG0038;rock;0;-70;0;0;0;0;1;\n"

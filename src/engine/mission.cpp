@@ -40,7 +40,10 @@ float along(const Instance& a,const Instance& b,int d,float tolerance){
 }
 const char* soundName(Cue c){
     static const char* names[]={"CLICK001.DDS","U0179_ON.DDS","PLUNGER.DDS","OG0019A_OPENING.DDS",
-        "PLACE.DDS","U0023_ON.DDS","LASER_ON.DDS","U0181_ON.DDS"};
+        "THUD.DDS","U0023_ON.DDS","LASER_ON.DDS","U0181_ON.DDS",
+        "PLACE.DDS","CLICK003.DDS","T0011_VICTORY.DDS","WIPE_OUT.DDS","EXPLOSION_1.DDS",
+        "OG0033_ACTIVATED.DDS","BUZZ001.DDS"};
+    static_assert(sizeof(names)/sizeof(*names)==unsigned(Cue::Count));
     return names[unsigned(c)];
 }
 Mission::Mission(World& w,std::vector<Instance>& list):world(w),objects(list),layout(list){
@@ -89,7 +92,7 @@ bool Mission::place(unsigned i,float x,float y,float z){
     item.x=x;item.y=y;item.z=z;item.visible=true;
     world.actors[i].stored=false;
     reset();
-    emit(Cue::Click);
+    emit(Cue::Place);
     return true;
 }
 bool Mission::editable(unsigned i) const {
@@ -106,7 +109,7 @@ void Mission::select(unsigned i){
         auto& a=layout[i];
         a.angle=turn*((direction(a)+1)%4);
         a.ax=a.ay=0;a.az=1;
-        emit(Cue::Tile);
+        emit(Cue::Rotate);
     }
 }
 void Mission::apply(const World& plan){
@@ -202,6 +205,7 @@ void Mission::run(){
         aim(w,edges[i][w.heading]);
     }
     phase=walkers.empty()?Phase::Blocked:Phase::Running;
+    if(walkers.empty()) emit(Cue::Fail);
 }
 void Mission::advance(Walker& w){
     auto& a=objects[w.id];
@@ -241,7 +245,7 @@ void Mission::advance(Walker& w){
     a.z=w.z+(b.z-w.z)*t+(w.jump?480*t*(1-t):0);
     if(!w.jump && world.ticks%12==0) emit(Cue::Step);
     if(w.travel<w.duration) return;
-    if(goal){phase=Phase::Complete;return;}
+    if(goal){phase=Phase::Complete;emit(Cue::Victory);return;}
     w.node=w.target;
     world.actors[w.node].pending=true;
     w.jump=spring(b.kind) || b.kind=="U0188" || b.kind=="U0186" || b.kind=="U0038";
@@ -251,6 +255,7 @@ void Mission::advance(Walker& w){
             if(i==w.node || out.kind!="OG0033" || !out.visible) continue;
             if(world.actors[w.node].target &&
                !hal::equal(world.actors[i].tag,std::string(reinterpret_cast<const char*>(world.actors[w.node].target.data),world.actors[w.node].target.size).c_str())) continue;
+            emit(Cue::Warp);
             a.x=out.x;a.y=out.y;a.z=out.z;
             w.node=i;w.heading=direction(out);world.actors[i].pending=true;
             aim(w,edges[i][w.heading]);return;
@@ -274,6 +279,7 @@ void Mission::advance(Walker& w){
     aim(w,edges[w.node][w.heading]);
 }
 void Mission::explode(unsigned index){
+    emit(Cue::Explode);
     const auto& center=objects[index];
     for(unsigned i=0;i<world.count;++i){
         auto& b=objects[i];
@@ -345,7 +351,7 @@ void Mission::simulate(){
         advance(w);
         moving|=!w.stopped;
     }
-    if(!moving && phase==Phase::Running) phase=Phase::Blocked;
+    if(!moving && phase==Phase::Running){phase=Phase::Blocked;emit(Cue::Fail);}
 }
 void Mission::tick(){
     world.tick();

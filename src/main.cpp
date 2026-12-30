@@ -1,4 +1,4 @@
-#include "engine/toolbox.hpp"
+#include "engine/hud.hpp"
 #include "hal/host.hpp"
 #include <chrono>
 #include <algorithm>
@@ -50,6 +50,8 @@ int main(int argc,char** argv) try {
     if(it==levels.end()) throw std::runtime_error("Unknown puzzle "+requested);
     int current=int(it-levels.begin()),total=int(levels.size());
     int visited=0,failures=0;
+    // Keep this backing buffer alive longer than SDL_mixer's cached chunks.
+    std::vector<uint8_t> footfall;
     std::unique_ptr<hal::Host> host;
 #ifdef DESKTOP
     if(!headless) host=hal::desktop(requested.c_str());
@@ -114,12 +116,41 @@ int main(int argc,char** argv) try {
             continue;
         }
         engine::Toolbox toolbox(*mission,objects,scene);
+        std::unique_ptr<engine::Hud> hud;
+        if(host) hud=std::make_unique<engine::Hud>(resources,*host);
         int page=0;
         std::array<hal::Bytes,unsigned(engine::Cue::Count)> samples{};
+        std::array<std::string,unsigned(engine::Cue::Count)> sampleNames{};
+        bool rejected=false;
         {
             for(unsigned i=0;i<samples.size();++i){
-                auto name=engine::soundName(engine::Cue(i));
-                samples[i]=resources.get("Audio.pac",name);
+                auto cue=engine::Cue(i);
+                auto& name=sampleNames[i];
+                name=engine::soundName(cue);
+                if(cue==engine::Cue::Victory){
+                    for(unsigned j=0;j<world.count;++j) if(world.actors[j].solver){
+                        auto candidate=objects[j].kind+"_VICTORY.DDS";
+                        if(resources.get("Audio.pac",candidate.c_str())) name=candidate;
+                        break;
+                    }
+                }
+                if(cue==engine::Cue::Door && mission->doorIndex()<world.count &&
+                   objects[mission->doorIndex()].kind=="OG0051") name="OG0051_OPENING.DDS";
+                samples[i]=resources.get("Audio.pac",name.c_str());
+                // No dedicated footstep in the running clip. Use a quiet 100 ms impact.
+                if(cue==engine::Cue::Step && samples[i].size>=4428){
+                    if(footfall.empty()){
+                        auto src=samples[i].data;
+                        footfall.assign(src,src+4428);
+                        for(int frame=0;frame<2205;++frame){
+                            int j=18+2*frame;
+                            int value=int16_t(src[j]|src[j+1]<<8);
+                            uint16_t faded=uint16_t(value*(2205-frame)/(2205*6));
+                            footfall[j]=uint8_t(faded);footfall[j+1]=uint8_t(faded>>8);
+                        }
+                    }
+                    samples[i]={footfall.data(),uint32_t(footfall.size())};
+                }
                 if(!samples[i]) throw std::runtime_error(name);
             }
         }
@@ -136,9 +167,9 @@ int main(int argc,char** argv) try {
             low=std::min(low,y);high=std::max(high,y);
         }
         if(right>left || high>low){
-            zoom=std::min(zoom,1.58f/std::max(right-left,high-low));
+            zoom=std::min(zoom,1.39f/std::max(right-left,high-low));
             cx=-zoom*(left+right)/2;
-            cy=-zoom*(low+high)/2-.06f;
+            cy=-zoom*(low+high)/2+.06f;
         }
         std::string lastTitle;
         while(!automatic || world.ticks<300){
@@ -148,7 +179,10 @@ int main(int argc,char** argv) try {
                 if(input.page && !automatic){page=input.page;break;}
                 {
                     if(input.reset) mission->reset();
-                    toolbox.handle(input,engine::camera(cx,cy,zoom));
+                    if(!automatic){
+                        toolbox.handle(input,engine::camera(cx,cy,zoom));
+                        rejected=toolbox.invalid && (input.click || input.put);
+                    }
                     if(input.activate){
                         if(mission->state()==engine::Phase::Planning) mission->run();
                         else mission->reset();
@@ -165,9 +199,9 @@ int main(int argc,char** argv) try {
                 mission->tick();
                 for(unsigned i=0;i<samples.size();++i){
                     auto cue=engine::Cue(i);
-                    if(!mission->consume(cue)) continue;
+                    if(!mission->consume(cue) && !(rejected && cue==engine::Cue::Invalid)) continue;
                     bool played=host && host->play(samples[i]);
-                    std::printf("tick=%u cue=%s audio=%s\n",unsigned(world.ticks),engine::soundName(cue),
+                    std::printf("tick=%u cue=%s audio=%s\n",unsigned(world.ticks),sampleNames[i].c_str(),
                                 headless?"headless":played?"ok":"unavailable");
                 }
             }
@@ -185,8 +219,11 @@ int main(int argc,char** argv) try {
                 host->begin(engine::camera(cx,cy,zoom));
                 for(unsigned i=0;i<world.count;++i){
                     const auto& obj=objects[i];
-                    if(obj.visible) scene.draw(obj.kind,obj.matrix(),world.actors[i].active?.7f:0,obj.playback);
+                    bool selected=toolbox.selected>=0 && mission->inventory()[toolbox.selected]==i;
+                    if(obj.visible) scene.draw(obj.kind,obj.matrix(),selected?1.f:world.actors[i].active?.7f:0,obj.playback);
                 }
+                hud->draw(levelName,*mission,toolbox,objects);
+                if(tour && !visited && world.ticks==2) host->capture("planning.bmp");
                 if(smoke && world.ticks==1) host->capture("frame.bmp");
                 if(smoke && world.ticks==54) host->capture("run.bmp");
                 if(smoke && world.ticks==270) host->capture("finish.bmp");

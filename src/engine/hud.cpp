@@ -1,0 +1,82 @@
+#include "engine/hud.hpp"
+#include <algorithm>
+#include <stdexcept>
+namespace engine {
+namespace {
+constexpr unsigned ink=0x0c1e30,white=0xf4f8fc,muted=0xa8c2d6,cyan=0x4ce4d4,gold=0xffd356,red=0xff735d;
+void quad(std::vector<Vertex>& list,float x,float y,float w,float h,unsigned rgb,
+          float u=0,float v=0,float du=0,float dv=0,float alpha=1){
+    for(int corner:{0,1,3,3,2,0}){
+        int i=corner&1,j=corner>>1;
+        list.push_back({(x+i*w)/576-1,1-(y+j*h)/360,0,0,0,1,u+i*du,v+j*dv,0,0,
+            (rgb>>16)/255.f,((rgb>>8)&255)/255.f,(rgb&255)/255.f,alpha});
+    }
+}
+int half(const uint8_t* p){return int16_t(p[0]|(p[1]<<8));}
+std::string label(const std::string& kind){
+    static const std::map<std::string,std::string> names={
+        {"U0179","ARROW"},{"U0177","JUMP"},{"U0023","SPRING"},{"U0164","STAIRS"},
+        {"U0181","BELT"},{"U0198","LASER"},{"U0200","MIRROR"},{"U0132","V MIRROR"},
+        {"U0016","TOWER"},{"U0033","SLIDE"},{"U0045","POWER"},{"U0071","MOTOR"},
+        {"U0074","PULLEY"},{"U0078","WINCH"},{"U0026","PUNCH"},{"U0184","TURBO"},
+        {"U0197A","BOMB"},{"U0197B","REMOTE"},{"U0206","SEESAW"},{"U0027","SEESAW"},
+        {"U0038","CANNON"},{"U0201","EJECT"},{"U0188","LIFT"},{"U0004","DIVE"},
+        {"U0017","CATAPULT"},{"U0022","LAUNCH"},{"U0057","NUDGE"},{"U0067","MOTOR"},
+        {"U0157","DYNAMO"},{"U0166","L POWER"},{"U0175","MOTOR"},{"U0186","PUNCH"},
+        {"U0204","LASER"},{"U0165","HANGER"}};
+    auto it=names.find(kind);
+    return it==names.end()?kind:it->second;
+}
+}
+Hud::Hud(Resources assets,hal::IRenderer& r):renderer(r),font(assets.get("Etc.pac","ARIAL.DDF")){
+    if(font.size<86+94*18 || !hal::equal({font.data,4},"FNT2") || half(font.data+72)!=33)
+        throw std::runtime_error("Missing Arial FNT2 metrics");
+    auto image=hal::decodeTga(assets.get("Etc.pac","ARIAL_0.TGA"),-1);
+    if(image.width!=256 || image.height!=256) throw std::runtime_error("Unexpected glyph atlas");
+    atlas=r.texture(image);
+}
+void Hud::text(float x,float baseline,float height,unsigned color,const std::string& s){
+    float k=height/30;
+    for(unsigned char ch:s){
+        if(ch<33 || ch>126){x+=height*.45f;continue;}
+        auto p=font.data+86+18*(ch-33);
+        int u=half(p),v=half(p+2),h=half(p+4),w=half(p+10);
+        if(half(p+16)==0) quad(letters,x-half(p+8)*k,baseline+(half(p+6)-h)*k,w*k,h*k,
+            color,(u+.35f)/256.f,(v+.35f)/256.f,(w-.7f)/256.f,(h-.7f)/256.f);
+        x+=half(p+12)*k;
+    }
+}
+void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,const std::vector<Instance>& objects){
+    panels.clear();letters.clear();
+    auto phase=m.state();
+    bool plan=phase==Phase::Planning;
+    unsigned accent=phase==Phase::Blocked?red:plan?gold:cyan;
+    const char* states[]={"PLANNING","RUNNING","FAILED","COMPLETE"};
+    quad(panels,0,0,1152,48,ink,0,0,0,0,.96f);
+    quad(panels,0,46,1152,2,accent);
+    text(20,32,19,white,level);
+    text(455,30,13,muted,"PGUP / PGDN   MISSIONS");
+    quad(panels,980,10,156,27,accent);
+    text(1001,30,15,ink,states[unsigned(phase)]);
+    auto& tools=m.inventory();
+    quad(panels,0,614,1152,106,ink,0,0,0,0,.96f);
+    text(16,637,14,cyan,"TOOLBOX   "+std::to_string(tools.size()));
+    if(tools.size()>Toolbox::perPage && plan) text(145,636,12,gold,"NEXT");
+    if(box.invalid) text(214,637,13,red,"NO SPACE   /   CHOOSE A FREE FLOOR TILE");
+    else if(plan) text(214,637,13,white,"TAB   SELECT      E   PLACE      Q   ROTATE      DEL   STORE      C   CANCEL");
+    else text(214,637,13,muted,"PLAN LOCKED");
+    text(954,637,13,gold,plan?"SPACE   START":"R   RESET");
+    for(int i=box.first();i<std::min(int(tools.size()),box.first()+Toolbox::perPage);++i){
+        auto& item=objects[tools[i]];
+        float x=128*(i-box.first())+5;
+        bool chosen=i==box.selected;
+        quad(panels,x,648,118,65,chosen?gold:0x203b52);
+        quad(panels,x,648,118,3,chosen?white:item.visible?cyan:muted);
+        text(x+8,676,13,chosen?ink:white,label(item.kind));
+        text(x+8,701,11,chosen?ink:muted,std::to_string(i+1)+"   "+(item.visible?"FIELD":"STORED"));
+    }
+    if(tools.empty()) text(16,690,15,muted,"NO MOVABLE GADGETS");
+    renderer.overlay(0,panels);
+    renderer.overlay(atlas,letters);
+}
+}

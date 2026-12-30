@@ -27,5 +27,15 @@ int main(){
     if(SDL_PushEvent(&event)!=1) return 4;
     auto click=host->poll();
     if(!click.click || click.x!=0 || click.y!=0) return 5;
+    event.button.button=SDL_BUTTON_RIGHT;
+    if(SDL_PushEvent(&event)!=1 || !host->poll().remove) return 8;
+    event={};
+    event.type=SDL_KEYDOWN;
+    event.key.keysym.sym=SDLK_3;
+    if(SDL_PushEvent(&event)!=1 || host->poll().slot!=3) return 9;
+    event.key.keysym.sym=SDLK_q;
+    if(SDL_PushEvent(&event)!=1 || !host->poll().rotate) return 10;
+    event.key.keysym.sym=SDLK_TAB;
+    if(SDL_PushEvent(&event)!=1 || host->poll().cycle!=1) return 11;
     std::puts("SDL event test PASS: Space down/up between frames, Escape, center click");
 }
