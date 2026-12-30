@@ -20,6 +20,7 @@ static int coordinate(Bytes b){
     return neg?-v:v;
 }
 bool World::parse(Bytes puz){
+    source=puz;
     ticks=count=training=0;
     solved=false;
     if(!puz) return false;

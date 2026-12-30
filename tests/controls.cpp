@@ -77,28 +77,26 @@ int main(){
     CHECK(cam.agents.size()==2);
     hal::Input key{};
     key.zoom=1;key.x=.25f;key.y=.15f;
-    float anchor=(key.x-cam.x)/cam.zoom;
+    auto anchor=unproject(cam.view(),key.x,key.y,cam.focus.z);
     cam.step(key,items,false);
-    CHECK(std::abs((key.x-cam.x)/cam.zoom-anchor)<.0001f);
+    CHECK(std::abs(unproject(cam.view(),key.x,key.y,cam.focus.z).x-anchor.x)<.01f);
     key={};key.dx=1;key.tilt=500;key.zoom=100;
     for(int i=0;i<150;++i) cam.step(key,items,false);
-    CHECK(cam.pitch<=1.421f && cam.zoom<=4 && cam.x<2.5f);
+    CHECK(cam.pitch<=1.421f && cam.zoom<=4 && cam.focus.x<=500);
     float speed=cam.vx;
     cam.step({},items,false);
     CHECK(cam.vx>0 && cam.vx<speed);
     key={};key.home=true;
     cam.step(key,items,false);
     for(int i=0;i<120;++i) cam.step({},items,false);
-    CHECK(std::abs(cam.x)<.001f && cam.zoom<1.1f);
+    CHECK(std::abs(cam.focus.x)<.001f && cam.zoom<1.1f);
     cam.step({},items,true);
     key={};key.cycle=1;cam.step(key,items,true);
     CHECK(cam.tracking && cam.agent==1);
     cam.step(key,items,true);
     CHECK(cam.agent==0);
     Orbit roomCam(w,items,{{0,0,108,1,0,0,1,600,400}});
-    CHECK(roomCam.bounded && roomCam.ceiling>108 && roomCam.ceiling<396);
-    auto cut=roomCam.cutaway();
-    CHECK(cut[0]>0 && cut[1]<0 && cut[3]>108 && cut[3]<cut[2]);
+    CHECK(roomCam.left==-600 && roomCam.right==600);
     key={};key.held=1;
     for(int n=0;n<210;++n){
         float before=roomCam.yaw;
@@ -112,10 +110,7 @@ int main(){
     key={};key.panX=.03f;key.panY=.02f;
     for(int n=0;n<250;++n){
         roomCam.step(key,items,false);
-        auto v=roomCam.view();
-        float det=v[0]*v[5]-v[1]*v[4],offset=v[13]+108*v[9];
-        CHECK(std::abs((v[4]*offset-v[5]*v[12])/det)<600.01f);
-        CHECK(std::abs((v[1]*v[12]-v[0]*offset)/det)<400.01f);
+        CHECK(std::abs(roomCam.focus.x)<=600 && std::abs(roomCam.focus.y)<=400);
     }
     Rect region{20,40,30,50};
     CHECK(region.has(20,40) && !region.has(50,40) && !region.has(20,90));

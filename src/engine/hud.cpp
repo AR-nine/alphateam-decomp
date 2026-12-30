@@ -170,8 +170,8 @@ void Hud::marker(const Toolbox& box,const Matrix& view,bool planning){
         float x=cursorX,y=cursorY;
         if(box.hint){
             auto p=box.cell;
-            x=view[0]*p.x+view[4]*p.y+view[12];
-            y=view[1]*p.x+view[5]*p.y+view[9]*p.z+view[13];
+            auto q=project(view,p.x,p.y,p.z);
+            if(q.valid){x=q.x;y=q.y;}
         }
         picture("CURSOR_SELECT.TGA",576*(1+x)-14,360*(1-y)-14,28,28);
     }
@@ -179,13 +179,14 @@ void Hud::marker(const Toolbox& box,const Matrix& view,bool planning){
     panels.clear();
     auto point=[&](float x,float y){
         auto& p=box.cell;
-        float u=view[0]*(p.x+x)+view[4]*(p.y+y)+view[12];
-        float v=view[1]*(p.x+x)+view[5]*(p.y+y)+view[9]*(p.z+3)+view[13];
-        return std::pair<float,float>{576*(1+u),360*(1-v)};
+        return project(view,p.x+x,p.y+y,p.z+3);
     };
     unsigned colors[]={0,0x57ff98,red,gold,cyan};
     auto line=[&](float a,float b,float c,float d){
-        auto [x,y]=point(a,b);auto [u,v]=point(c,d);
+        auto i=point(a,b),j=point(c,d);
+        if(!i.valid || !j.valid) return;
+        float x=576*(1+i.x),y=360*(1-i.y),u=576*(1+j.x),v=360*(1-j.y);
+        if(std::hypot(x-u,y-v)>3000) return;
         int n=int(std::hypot(x-u,y-v))+1;
         for(int i=0;i<=n;++i) quad(panels,x+(u-x)*i/n-1,y+(v-y)*i/n-1,3,3,colors[box.hint]);
     };
@@ -205,8 +206,9 @@ void Hud::wires(const Mission& m,const Toolbox& box,const std::vector<Instance>&
         for(unsigned i=0;i<count;++i) if(!objects[ids[i]].visible) return;
         for(unsigned i=0;i<count;++i){
             const auto& a=objects[ids[i]];
-            auto project=[&](int row){return view[row]*a.x+view[row+4]*a.y+view[row+8]*(a.z+24)+view[row+12];};
-            float u=576*(1+project(0)),v=360*(1-project(1));
+            auto q=project(view,a.x,a.y,a.z+24);
+            if(!q.valid) return;
+            float u=576*(1+q.x),v=360*(1-q.y);
             if(i){
                 float dist=std::min(2000.f,std::hypot(u-x,v-y));
                 for(float j=0;j<dist;j+=6) quad(panels,x+(u-x)*j/dist,y+(v-y)*j/dist,3,3,color);

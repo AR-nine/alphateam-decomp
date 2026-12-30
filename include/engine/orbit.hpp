@@ -1,137 +1,185 @@
 #pragma once
 #include "scene.hpp"
-#include <cmath>
 #include <algorithm>
+#include <cmath>
+#include <sstream>
 namespace engine {
-// Orthographic camera. All input deltas are in viewport coordinates at 60 Hz.
+struct Vec {
+    float x=0,y=0,z=0;
+    Vec operator+(Vec p)const{return {x+p.x,y+p.y,z+p.z};}
+    Vec operator-(Vec p)const{return {x-p.x,y-p.y,z-p.z};}
+    Vec operator*(float s)const{return {x*s,y*s,z*s};}
+    float dot(Vec p)const{return x*p.x+y*p.y+z*p.z;}
+    Vec cross(Vec p)const{return {y*p.z-z*p.y,z*p.x-x*p.z,x*p.y-y*p.x};}
+    float length()const{return std::sqrt(dot(*this));}
+    Vec unit()const{return *this*(1/std::max(.00001f,length()));}
+};
+struct Shot {
+    Vec eye,forward;
+    float fov=60;
+    std::string tag,binding;
+};
+struct Cameras {
+    std::vector<Shot> shots;
+    float nearZ=10,farZ=10000;
+    explicit Cameras(Bytes bytes){
+        if(!bytes) return;
+        std::istringstream stream(std::string(reinterpret_cast<const char*>(bytes.data),bytes.size));
+        std::string line;
+        while(std::getline(stream,line)){
+            if(!line.empty() && line.back()=='\r') line.pop_back();
+            if(line.find("NEARFAR ")==0){
+                float a,b;
+                if(std::istringstream(line.substr(8))>>a>>b && a>0 && b>a) {nearZ=a;farZ=b;}
+            }
+            if(line.find("Camera;")!=0) continue;
+            std::istringstream row(line);
+            std::string field;
+            auto take=[&](){field.clear();std::getline(row,field,';');return field;};
+            take();Shot shot;shot.binding=take();
+            float n[8]{};
+            bool valid=true;
+            for(float& v:n) if(!(std::istringstream(take())>>v) || !std::isfinite(v)) valid=false;
+            if(!valid || n[7]<10 || n[7]>150) continue;
+            shot.eye={n[0],n[1],n[2]};shot.fov=n[7];
+            auto m=pose(0,0,0,-n[3],n[4],n[5],n[6]);
+            shot.forward={m[4],m[5],m[6]};
+            while(row && !take().empty()){
+                auto key=take(),value=take();
+                if(key=="Intelligent") shot.tag=value;
+                else if(key.find("_CAM")!=key.npos) shot.tag=key;
+                else if(key=="Target" || key=="Actor") shot.binding=value;
+            }
+            shots.push_back(shot);
+        }
+    }
+};
+inline Matrix perspective(Vec eye,Vec direction,float degrees,float n,float f){
+    auto d=direction.unit();
+    auto r=d.cross({0,0,1});
+    r=r.length()<.0001f?Vec{1,0,0}:r.unit();
+    auto u=r.cross(d);
+    float s=1/std::tan(degrees*.00872664626f),a=(f+n)/(f-n);
+    Matrix v{r.x,u.x,d.x,0,r.y,u.y,d.y,0,r.z,u.z,d.z,0,-r.dot(eye),-u.dot(eye),-d.dot(eye),1};
+    return multiply({s,0,0,0, 0,s*1.6f,0,0, 0,0,a,1, 0,0,-2*n*f/(f-n),0},v);
+}
 struct Orbit {
-    const bool training;
-    float nearOffset=0;
-    float yaw=-.185f,pitch=.762f,zoom=1,x=0,y=0;
-    float targetYaw=yaw,targetPitch=pitch,targetZoom=1,vx=0,vy=0,ax=0,ay=0;
+    Cameras cameras;
+    float yaw=0,pitch=.92f,zoom=1,targetYaw=0,targetPitch=.92f,targetZoom=1,vx=0,vy=0;
+    float left=1e9f,right=-1e9f,bottom=1e9f,top=-1e9f,floorZ=0;
+    float baseYaw=0,basePitch=.92f,radius=650,fov=60;
+    Vec center,focus;
     int agent=0;
-    // Orthographic rays enter the room through its ceiling or a near wall.
-    // Keep the orbit pivot on the playable side of all four walls.
-    bool bounded=false;
-    float left=0,right=0,bottom=0,top=0,floorZ=0,lowest=0,ceiling=0;
-    void room(const std::vector<Platform>& floors,const std::vector<Instance>& list){
-        if(training || floors.empty()) return;
-        bounded=true;
-        left=bottom=lowest=1e9f;right=top=floorZ=-1e9f;
+    bool tracking=false,running=false;
+    std::vector<unsigned> agents;
+    struct Triangle{Vec p,a,b;};
+    std::vector<Triangle> shell;
+    Vec forward() const {
+        float c=std::cos(pitch);
+        return {std::sin(yaw)*c,std::cos(yaw)*c,-std::sin(pitch)};
+    }
+    // Sweep the focus-to-eye segment against the actual transformed FIN triangles.
+    Vec safe(Vec from,Vec to) const {
+        auto ray=to-from;
+        float limit=ray.length();
+        auto d=ray.unit();
+        for(auto& t:shell){
+            auto h=d.cross(t.b);
+            float det=t.a.dot(h);
+            if(std::abs(det)<.0001f) continue;
+            auto offset=from-t.p;
+            float u=offset.dot(h)/det;
+            if(u<0 || u>1) continue;
+            auto q=offset.cross(t.a);
+            float v=d.dot(q)/det;
+            if(v<0 || u+v>1) continue;
+            float hit=t.b.dot(q)/det;
+            if(hit>32 && hit<limit+12) limit=std::max(24.f,hit-12);
+        }
+        return from+d*limit;
+    }
+    Vec eye()const{return safe(focus,focus-forward()*(radius/zoom));}
+    Matrix view()const{return perspective(eye(),forward(),fov,cameras.nearZ,cameras.farZ);}
+    Orbit(const World& world,const std::vector<Instance>& list,const std::vector<Platform>& floors={},const Scene* scene=nullptr)
+        :cameras(world.source){
+        auto include=[&](float x,float y){
+            left=std::min(left,x);right=std::max(right,x);
+            bottom=std::min(bottom,y);top=std::max(top,y);
+        };
         for(auto& p:floors){
             float dx=std::abs(p.ux)*p.width+std::abs(p.vx)*p.depth;
             float dy=std::abs(p.uy)*p.width+std::abs(p.vy)*p.depth;
-            left=std::min(left,p.x-dx);right=std::max(right,p.x+dx);
-            bottom=std::min(bottom,p.y-dy);top=std::max(top,p.y+dy);
-            lowest=std::min(lowest,p.z);
-            floorZ=std::max(floorZ,p.z);
+            include(p.x-dx,p.y-dy);include(p.x+dx,p.y+dy);
         }
-        ceiling=floorZ+240;
-        for(auto& o:list){
-            if(!o.visible || o.kind.empty() || o.kind[0]=='E' || o.kind[0]=='B') continue;
-            left=std::min(left,o.x);right=std::max(right,o.x);
-            bottom=std::min(bottom,o.y);top=std::max(top,o.y);
-            ceiling=std::max(ceiling,o.z+96);
-        }
-    }
-    std::array<float,4> cutaway() const {
-        if(!bounded) return {};
-        auto v=basis();
-        // Positive depth gradient means the low side faces the eye.
-        // Wall meshes overlap the edge of a floor by up to half a tile.
-        float dx=std::min(40.f,(right-left)*.1f),dy=std::min(40.f,(top-bottom)*.1f);
-        return {v[2]>0?left+dx:right-dx,v[6]>0?bottom+dy:top-dy,ceiling,lowest+48};
-    }
-    bool tracking=false,running=false,fit=true;
-    std::vector<unsigned> agents;
-    Matrix basis() const {
-        float w=zoom/980,h=w*1.6f,s=std::sin(pitch),c=std::cos(pitch);
-        return multiply({w,0,0,0, 0,h*s,c/8192,0, 0,h*c,-s/8192,0, 0,0,0,1},pose(0,0,0,yaw));
-    }
-    Matrix view() const {auto v=basis();v[12]=x;v[13]=y;v[14]=nearOffset;return v;}
-    Orbit(const World& world,const std::vector<Instance>& list,const std::vector<Platform>& floors={})
-        : training(world.training!=0){
         for(unsigned i=0;i<list.size();++i){
             auto& o=list[i];
-            if(o.visible && o.kind.size()==5 && o.kind.find("T001")==0){
+            if(!o.visible || o.kind.empty()) continue;
+            if(o.kind[0]=='E' && scene){
+                if(auto model=scene->model(o.kind)){
+                    auto m=o.matrix();
+                    auto point=[&](Vertex p){return Vec{m[0]*p.x+m[4]*p.y+m[8]*p.z+m[12],
+                        m[1]*p.x+m[5]*p.y+m[9]*p.z+m[13],m[2]*p.x+m[6]*p.y+m[10]*p.z+m[14]};};
+                    for(auto& entry:model->batches){
+                        auto& verts=entry.second.vertices;
+                        for(size_t j=2;j<verts.size();j+=3){
+                            auto a=point(verts[j-2]);
+                            shell.push_back({a,point(verts[j-1])-a,point(verts[j])-a});
+                        }
+                    }
+                }
+            }
+            if(o.kind[0]=='E' || o.kind[0]=='B') continue;
+            include(o.x,o.y);
+            if(o.kind.size()==5 && o.kind.find("T001")==0){
                 if(world.actors[i].solver) agents.insert(agents.begin(),i);
                 else agents.push_back(i);
             }
         }
-        room(floors,list);
-        step({},list,false,true);
-    }
-    void step(const hal::Input& in,const std::vector<Instance>& list,bool run,bool init=false){
-        if(run!=running || in.home || (run && in.cycle)){
-            tracking=run && !agents.empty();running=run;fit=!tracking;
-            if(tracking && in.cycle) agent=(agent+in.cycle+int(agents.size()))%int(agents.size());
-            if(in.home || !run){targetYaw=-.185f;targetPitch=.762f;}
-            vx=vy=ax=ay=0;
+        if(left>right) left=right=bottom=top=0;
+        floorZ=!agents.empty()?list[agents.front()].z:floors.empty()?0:floors.front().z;
+        center={(left+right)/2,(bottom+top)/2,floorZ+12};
+        radius=std::clamp(std::max(right-left,top-bottom)*.85f,320.f,1250.f);
+        for(auto& s:cameras.shots){
+            if(!s.tag.empty() || s.forward.z>-.55f || s.eye.z<center.z+100) continue;
+            float dist=(center.z-s.eye.z)/s.forward.z;
+            auto p=s.eye+s.forward*dist;
+            if(p.x<left || p.x>right || p.y<bottom || p.y>top) continue;
+            center=p;radius=dist;fov=s.fov;
+            baseYaw=std::atan2(s.forward.x,s.forward.y);
+            basePitch=std::asin(-s.forward.z);
+            break;
         }
-        if(in.dx || in.dy || in.panX || in.panY || in.zoom){fit=tracking=false;}
+        focus=center;yaw=targetYaw=baseYaw;pitch=targetPitch=basePitch;
+    }
+    void step(const hal::Input& in,const std::vector<Instance>& list,bool run){
+        if(run!=running || in.home || (run && in.cycle)){
+            tracking=run && !agents.empty();running=run;
+            if(tracking && in.cycle) agent=(agent+in.cycle+int(agents.size()))%int(agents.size());
+            if(!tracking){targetYaw=baseYaw;targetPitch=basePitch;focus=center;}
+            targetZoom=tracking?1.6f:1;vx=vy=0;
+        }
+        if(in.dx || in.dy || in.panX || in.panY) tracking=false;
         targetYaw+=in.orbit+.035f*(in.held?in.held:in.turn);
         targetPitch=std::clamp(targetPitch+in.tilt,.32f,1.42f);
-        auto previous=basis();
-        yaw+=(targetYaw-yaw)*.18f;pitch+=(targetPitch-pitch)*.18f;
-        float wrap=yaw-std::remainder(yaw,6.2831853f);
-        yaw-=wrap;targetYaw-=wrap;
-        auto v=basis();
-        if(!fit && !tracking && (previous[0]!=v[0] || previous[1]!=v[1] || previous[4]!=v[4] || previous[5]!=v[5])){
-            // Preserve the ground point at viewport centre during manual orbit.
-            float det=previous[0]*previous[5]-previous[4]*previous[1];
-            float offset=y+previous[9]*floorZ;
-            float u=(previous[4]*offset-previous[5]*x)/det;
-            float q=(previous[1]*x-previous[0]*offset)/det;
-            x=-v[0]*u-v[4]*q;y=-v[1]*u-v[5]*q-v[9]*floorZ;
+        yaw+=std::remainder(targetYaw-yaw,6.2831853f)*.18f;
+        pitch+=(targetPitch-pitch)*.18f;
+        targetZoom=std::clamp(targetZoom*std::exp(.18f*in.zoom),.55f,4.f);
+        auto anchor=unproject(view(),in.x,in.y,focus.z);
+        zoom+=(targetZoom-zoom)*.2f;
+        if(!tracking && in.zoom && anchor.valid){
+            auto next=unproject(view(),in.x,in.y,focus.z);
+            if(next.valid){focus.x+=anchor.x-next.x;focus.y+=anchor.y-next.y;}
         }
-        float nearest=0;
-        float l=1e9f,r=-l,b=l,t=r;
-        for(auto& o:list){
-            if(!o.visible || o.kind.empty() || o.kind[0]=='E' || o.kind[0]=='B') continue;
-            nearest=std::min(nearest,v[2]*o.x+v[6]*o.y+v[10]*o.z);
-            float u=(v[0]*o.x+v[4]*o.y)/zoom;
-            float q=(v[1]*o.x+v[5]*o.y+v[9]*o.z)/zoom;
-            l=std::min(l,u);r=std::max(r,u);b=std::min(b,q);t=std::max(t,q);
+        vx+=(in.dx*.018f-vx)*.2f;vy+=(in.dy*.025f-vy)*.2f;
+        float scale=radius/zoom*std::tan(fov*.00872664626f);
+        float a=(vx+in.panX)*scale,b=(vy+in.panY)*scale/(1.6f*std::sin(pitch));
+        focus.x-=a*std::cos(yaw)+b*std::sin(yaw);
+        focus.y+=a*std::sin(yaw)-b*std::cos(yaw);
+        if(tracking){
+            auto& o=list[agents[agent]];
+            focus=focus*.87f+Vec{o.x,o.y,o.z+30}*.13f;
         }
-        if(bounded){
-            for(float a:{left,right}) for(float d:{bottom,top}){
-                float u=(v[0]*a+v[4]*d)/zoom;
-                float q=(v[1]*a+v[5]*d+v[9]*floorZ)/zoom;
-                l=std::min(l,u);r=std::max(r,u);b=std::min(b,q);t=std::max(t,q);
-            }
-        }
-        // Keep the station trusses between the eye and the playfield out of
-        // the training view. Leave space for jumps above the closest actor.
-        nearOffset=training?-1.f-nearest+256.f/8192:0;
-        if(r<l) l=r=b=t=0;
-        float overview=1.38f/std::max(training?.72f:1.26f,std::max(r-l,t-b));
-        if(fit) targetZoom=overview;
-        if(tracking) targetZoom=std::max(.85f,overview*1.4f);
-        if(in.zoom){ax=in.x;ay=in.y;targetZoom*=std::exp(.18f*in.zoom);}
-        targetZoom=std::clamp(targetZoom,overview*.65f,4.f);
-        float old=zoom;
-        zoom+=(targetZoom-zoom)*(init?1.f:.2f);
-        x=ax+(x-ax)*zoom/old;y=ay+(y-ay)*zoom/old;
-        vx+=(in.dx*.024f-vx)*.2f;vy+=(in.dy*.035f-vy)*.2f;
-        x+=vx+in.panX;y+=vy+in.panY;
-        if(fit || tracking){
-            float u=(l+r)/2,q=(t+b)/2;
-            if(tracking){
-                auto& o=list[agents[agent]];
-                u=(v[0]*o.x+v[4]*o.y)/old;q=(v[1]*o.x+v[5]*o.y+v[9]*o.z)/old;
-            }
-            x+=(-zoom*u-x)*(init?1.f:.14f);
-            y+=(.055f-zoom*q-y)*(init?1.f:.14f);
-        }
-        x=std::clamp(x,-zoom*r-.42f,-zoom*l+.42f);
-        y=std::clamp(y,-zoom*t-.4f,-zoom*b+.4f);
-        if(bounded){
-            auto m=basis();
-            float det=m[0]*m[5]-m[4]*m[1],offset=y+m[9]*floorZ;
-            float u=std::clamp((m[4]*offset-m[5]*x)/det,left,right);
-            float q=std::clamp((m[1]*x-m[0]*offset)/det,bottom,top);
-            x=-m[0]*u-m[4]*q;y=-m[1]*u-m[5]*q-m[9]*floorZ;
-        }
+        focus.x=std::clamp(focus.x,left,right);focus.y=std::clamp(focus.y,bottom,top);
     }
 };
 }

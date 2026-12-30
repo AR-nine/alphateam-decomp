@@ -21,7 +21,6 @@ struct IRenderer {
     virtual void upload(unsigned,const Image&)=0;
     virtual void environment(const Atmosphere&) {}
     virtual void effects(const std::vector<Vertex>&) {}
-    virtual void clipEnvironment(const std::array<float,4>&) {}
     virtual void surface(int) {}
     virtual unsigned texture(const Image&)=0;
     virtual unsigned geometry(const std::vector<Vertex>&)=0;

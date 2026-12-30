@@ -251,7 +251,7 @@ int main(int argc,char** argv) try {
         engine::Gamepad gamepad;
         engine::Settings settings;
         engine::Remap remap;
-        engine::Orbit orbit(world,objects,toolbox.platforms());
+        engine::Orbit orbit(world,objects,toolbox.platforms(),&scene);
         engine::Menu menu(levels);
         if(hud) menu.layout=&hud->layout;
         std::string lastTitle,lastMusic;
@@ -283,10 +283,7 @@ int main(int argc,char** argv) try {
                     playback=local<330?engine::Playback{engine::Motion::Idle,local}:
                                        engine::Playback{engine::Motion::Fidget,local-330};
                 }
-                bool clip=obj.visible && obj.kind[0]=='E' && orbit.bounded && levels[current]!="MM.PUZ";
-                if(clip) host->clipEnvironment(orbit.cutaway());
                 if(obj.visible) scene.draw(obj.kind,obj.matrix(),selected || (scene.hover==0 && obj.kind=="T0011") || (scene.hover==1 && obj.kind=="T0001")?1.f:world.actors[i].active?.7f:0,playback);
-                if(clip) host->clipEnvironment({});
             }
             if(enhanced) host->effects(fx.triangles);
             host->scaleOverlay(false);
@@ -597,8 +594,7 @@ int main(int argc,char** argv) try {
                     // gameplay depth. Sky, HUD and clear pixels must not count.
                     auto v=orbit.view();
                     for(float value:v) if(!std::isfinite(value)) return 3;
-                    float center=.5f*(1+v[14]);
-                    float fraction=host->depthCoverage(center-.04f,center+.04f);
+                    float fraction=host->depthCoverage(0.f,.9995f);
                     std::printf("world coverage %s = %.4f, camera %.4f %.4f %.4f\n",
                                 levelName,fraction,v[0],v[12],v[13]);
                     host->capture((std::string(levelName)+(padPreview?"-pad.bmp":".bmp")).c_str());
@@ -612,9 +608,8 @@ int main(int argc,char** argv) try {
                         float dot=v[0]*rotated[0]+v[4]*rotated[4];
                         if(std::abs(dot)>.02f*std::hypot(v[0],v[4])*std::hypot(rotated[0],rotated[4])) return 3;
                         drawScene();
-                        center=.5f*(1+rotated[14]);
                         host->capture((std::string(levelName)+"-yaw.bmp").c_str());
-                        if(host->depthCoverage(center-.04f,center+.04f)<=.05f) return 3;
+                        if(host->depthCoverage(0.f,.9995f)<=.05f) return 3;
                     }
                     return 0;
                 }

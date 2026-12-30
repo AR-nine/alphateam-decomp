@@ -2,6 +2,7 @@
 #include "hal/render.hpp"
 #include "engine/world.hpp"
 #include <map>
+#include <cmath>
 #include <functional>
 #include "animation.hpp"
 #include <string>
@@ -19,6 +20,22 @@ struct Instance {
 };
 Matrix multiply(const Matrix&,const Matrix&);
 Matrix camera(float x,float y,float zoom);
+struct ScreenPoint {float x=0,y=0;bool valid=false;};
+inline ScreenPoint project(const Matrix& m,float x,float y,float z){
+    auto row=[&](int i){return m[i]*x+m[4+i]*y+m[8+i]*z+m[12+i];};
+    float w=row(3);
+    if(w<=0 || std::abs(row(2))>w) return {};
+    return {row(0)/w,row(1)/w,true};
+}
+inline ScreenPoint unproject(const Matrix& m,float x,float y,float z){
+    auto row=[&](int i){return m[i]-x*m[i+3];};
+    auto col=[&](int i){return m[i+1]-y*m[i+3];};
+    float det=row(0)*col(4)-row(4)*col(0);
+    if(std::abs(det)<1e-12f) return {};
+    float u=-row(12)-z*row(8),v=-col(12)-z*col(8);
+    float px=(u*col(4)-v*row(4))/det,py=(v*row(0)-u*col(0))/det;
+    return {px,py,project(m,px,py,z).valid};
+}
 struct Batch {
     int action=-1;
     std::vector<Vertex> vertices;
