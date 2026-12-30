@@ -4,6 +4,7 @@
 #include <cstdio>
 int main(){
 
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"1");
     auto host=hal::desktop("input test");
     host->poll();
     SDL_Event event{};
@@ -41,5 +42,40 @@ int main(){
     if(SDL_PushEvent(&event)!=1 || host->poll().cycle!=1) return 11;
     event.key.keysym.sym=SDLK_m;
     if(SDL_PushEvent(&event)!=1 || !host->poll().mute) return 12;
+#if SDL_VERSION_ATLEAST(2,0,14)
+    for(auto type:{SDL_JOYSTICK_TYPE_GAMECONTROLLER,SDL_JOYSTICK_TYPE_FLIGHT_STICK}){
+        int index=SDL_JoystickAttachVirtual(type,6,16,1);
+        bool mapped=type==SDL_JOYSTICK_TYPE_GAMECONTROLLER;
+        if(index<0 || bool(SDL_IsGameController(index))!=mapped) return 14;
+        auto joy=SDL_JoystickOpen(index);
+        if(!joy) return 15;
+        host->poll();
+        hal::RawMap mapping;
+        int axis=mapped?0:mapping.axes[0],button=mapped?0:mapping.buttons[0];
+        SDL_JoystickSetVirtualAxis(joy,axis,32000);
+        SDL_JoystickSetVirtualButton(joy,button,1);
+        SDL_JoystickUpdate();
+        auto input=host->poll();
+        if(!input.usingPad || input.pad.lx<.9f || !input.pad.hit(hal::South)) return 16;
+        if(host->poll().pad.hit(hal::South)) return 17;
+        SDL_JoystickSetVirtualButton(joy,button,0);
+        SDL_JoystickSetVirtualAxis(joy,axis,100);
+        if(!mapped) SDL_JoystickSetVirtualHat(joy,0,SDL_HAT_UP);
+        SDL_JoystickUpdate();
+        auto neutral=host->poll();
+        if(neutral.pad.lx || (!mapped && !neutral.pad.hit(hal::Up))) return 18;
+        SDL_JoystickSetVirtualButton(joy,button,1);
+        SDL_JoystickUpdate();
+        SDL_JoystickSetVirtualButton(joy,button,0);
+        SDL_JoystickUpdate();
+        if(!host->poll().pad.hit(hal::South)) return 21;
+        if(SDL_PushEvent(&event)!=1 || host->poll().usingPad) return 22;
+        SDL_JoystickClose(joy);
+        if(SDL_JoystickDetachVirtual(index)) return 19;
+        host->poll();
+        if(SDL_PushEvent(&event)!=1 || host->poll().usingPad) return 20;
+        std::printf("Virtual device passed: %s\n",mapped?"GameController":"raw Joystick");
+    }
+#endif
     std::puts("SDL event test PASS: Space down/up between frames, Escape menu, music toggle, center click");
 }

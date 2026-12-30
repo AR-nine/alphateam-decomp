@@ -58,6 +58,8 @@ else()
       add_executable(input_tests tools/test-input.cpp src/hal/desktop.cpp)
       target_link_libraries(input_tests PRIVATE core SDL2::SDL2 SDL2_mixer::SDL2_mixer OpenGL::GL)
       add_test(NAME desktop_input COMMAND input_tests)
+      set_tests_properties(desktop_input PROPERTIES ENVIRONMENT
+        "ALPHA_JOY_AXES=1,0,2,3,4,5;ALPHA_JOY_BUTTONS=3,2,1,0;ALPHA_DEADZONE=6500")
     endif()
     if(GAME_DATA)
       if(DESKTOP AND GRAPHICS_TESTS)

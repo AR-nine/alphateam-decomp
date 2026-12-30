@@ -4,6 +4,14 @@
 
 An independent C++17 project exploring the formats and runtime of **LEGO Alpha Team (Windows, 2000)**. The SDL2 and OpenGL 3.3 prototype loads the original textured environment and actor meshes from your own copy of the game.
 
+## Iteration 10
+
+The HUD and HQ use the original GUI atlas, portraits, icons and cursor from your own game data. The steel frames and button prompts combine atlas fragments with procedural details. Move the mouse or press a key to restore desktop hints.
+
+Connect a controller before or during play. Use the left stick or D-pad to navigate or aim. The right stick orbits, pressing it recentres, and LT/RT zoom. LB/RB switch tabs, tools or agents. A confirms, picks up or places. B cancels, removes or goes back. X rotates. Y links ports in order or flips the selected tool. Start runs or stops the plan. Back opens the mission browser, where X restarts and Y returns to HQ.
+
+SDL uses the mapped controller path when available. For unmapped devices set `ALPHA_JOY_AXES` (LX, LY, RX, RY, LT, RT) and `ALPHA_JOY_BUTTONS` (A, B, X, Y, Back, Start, LB, RB, LS, RS, Up, Down, Left, Right) before launch. Use comma-separated zero-based indices or -1 to disable a binding. `ALPHA_DEADZONE` defaults to 6500 for both paths. See the [test report](ITERATION_10_REPORT.md).
+
 ## Iteration 9
 
 Drag with the middle or right button to pan. A short click rotates or stores a gadget respectively. Hold Alt and drag with the left button to orbit. Scroll to zoom at the pointer. WASD or arrows pan with inertia. Tap Q/E or comma/period for 45 degrees, hold to keep turning. F or Home restores the overview or follows an agent during a run. Tab cycles agents during simulation.
@@ -129,7 +137,7 @@ Placement uses original PUZ anchors plus a 10-unit XY grid on DDEnv collision bo
 ## Play M1010
 
 1. Click a yellow direction tile to rotate it clockwise. Leave the upper tile pointing down and turn the lower one left. Clicking the wall panel previews the door signal.
-2. Press Space, Enter or controller A to run. The agent follows the tiles, presses the button and waits for the door. The title bar shows the current phase.
+2. Press Space, Enter or controller Start to run. The agent follows the tiles, presses the button and waits for the door. The title bar shows the current phase.
 3. Press R to return to planning with the tile directions preserved. Arrow keys pan, the wheel zooms and Esc opens the menu.
 
 Run **alpha --headless ./extracted_game M1010.PUZ** for a 300-tick trial using a matching _SOLVED layout when available. Use **--smoke** in place of **--headless** for a five-second graphics check. It writes frame.bmp, run.bmp and finish.bmp in the working directory. Use a build directory for these local screenshots. CTest adds the input and graphical checks when configured with -DGRAPHICS_TESTS=ON and -DGAME_DATA pointing to your files. A live OpenGL display is required.

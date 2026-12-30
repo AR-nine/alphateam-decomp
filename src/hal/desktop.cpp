@@ -321,6 +321,8 @@ public:
                 }
                 drag=0;
             }
+            if(event.type==SDL_CONTROLLERBUTTONDOWN) controllers.press(event.cbutton.which,event.cbutton.button,true);
+            if(event.type==SDL_JOYBUTTONDOWN) controllers.press(event.jbutton.which,event.jbutton.button,false);
             if(event.type==SDL_JOYDEVICEADDED) controllers.add(event.jdevice.which);
             if(event.type==SDL_JOYDEVICEREMOVED){controllers.remove(event.jdevice.which);usingPad=false;}
             if(event.type==SDL_KEYDOWN || event.type==SDL_MOUSEBUTTONDOWN || event.type==SDL_MOUSEWHEEL ||

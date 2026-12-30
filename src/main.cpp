@@ -20,7 +20,8 @@ int main(int argc,char** argv) try {
     bool headless=argc>1 && std::strcmp(argv[1],"--headless")==0;
     bool audit=argc>1 && std::strcmp(argv[1],"--audit")==0;
     bool full=argc>1 && std::strcmp(argv[1],"--gl-audit")==0;
-    bool checkWorld=argc>1 && std::strcmp(argv[1],"--check-world")==0;
+    bool padPreview=argc>1 && std::strcmp(argv[1],"--pad-preview")==0;
+    bool checkWorld=padPreview || (argc>1 && std::strcmp(argv[1],"--check-world")==0);
     bool tour=checkWorld || full || (argc>1 && std::strcmp(argv[1],"--tour")==0);
     headless|=audit;
     int first=(showcase || preview || headless || smoke || audit || tour)?2:1;
@@ -305,7 +306,12 @@ int main(int argc,char** argv) try {
         while(!automatic || world.ticks<300){
             if(host){
                 auto input=host->poll();
-                if(!automatic && !tour){
+                if(padPreview){
+                    input.usingPad=true;
+                    input.pad={};
+                    if(!world.ticks) input.pad.pressed=1<<hal::RB;
+                }
+                if((!automatic && !tour) || padPreview){
                     bool browsing=menu.open || panel.screen!=Screen::Game;
                     gamepad.update(input,browsing,toolbox.selected>=0,!toolbox.route.empty() || toolbox.linkMode,
                                    mission->state()==engine::Phase::Running);
@@ -482,7 +488,7 @@ int main(int argc,char** argv) try {
                     float fraction=host->depthCoverage(center-.04f,center+.04f);
                     std::printf("world coverage %s = %.4f, camera %.4f %.4f %.4f\n",
                                 levelName,fraction,v[0],v[12],v[13]);
-                    host->capture((std::string(levelName)+".bmp").c_str());
+                    host->capture((std::string(levelName)+(padPreview?"-pad.bmp":".bmp")).c_str());
                     return fraction>.05f?0:3;
                 }
                 if(tour && !visited && world.ticks==2) host->capture("planning.bmp");

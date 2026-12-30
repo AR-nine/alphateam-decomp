@@ -1,9 +1,30 @@
 #include "engine/hud.hpp"
 #include "engine/orbit.hpp"
+#include "engine/gamepad.hpp"
 #include <cstdio>
 using namespace engine;
 #define CHECK(c) do{if(!(c)){std::fprintf(stderr,"line %d: %s\n",__LINE__,#c);return 1;}}while(false)
 int main(){
+    CHECK(hal::axis(6500,6500)==0 && hal::axis(-5000,6500)==0);
+    CHECK(hal::axis(-32768,6500)==-1 && hal::axis(32767,6500)==1);
+    CHECK(hal::axis(18000,6500)>.4f && hal::axis(18000,6500)<.5f);
+    std::array<int,3> axes{};
+    hal::RawMap::parse("2,-1,4",axes);
+    CHECK(axes[0]==2 && axes[1]==-1 && axes[2]==4);
+    Gamepad pad;
+    hal::Input input{};
+    input.usingPad=true;
+    input.pad.down=1<<hal::Right;
+    for(int i=0;i<200;++i) pad.update(input,false,false,false,false);
+    CHECK(input.x==.97f);
+    input={};input.usingPad=true;
+    input.pad.pressed=1<<hal::RB;
+    pad.update(input,true,false,false,false);
+    CHECK(input.horizontal==1 && !input.cycle);
+    input={};input.usingPad=true;
+    input.pad.pressed=1<<hal::North;
+    pad.update(input,false,true,false,false);
+    CHECK(input.reverse && !input.link);
     World w{};
     std::string data="PUZVER 1\nT0011;a;-500;0;0;0;0;0;1;S;Solver;x;\nT0012;b;500;0;0;0;0;0;1;\n";
     CHECK(w.parse({reinterpret_cast<const uint8_t*>(data.data()),uint32_t(data.size())}));
@@ -35,6 +56,23 @@ int main(){
         CHECK(Hud::hit((323+160*i)/576.f-1,.94f)==-1);
     }
     CHECK(Hud::hit(0,0)==-1);
+    std::string board="PUZVER 1\nU0179;arrow;0;0;0;0;0;0;1;\n";
+    CHECK(w.parse({reinterpret_cast<const uint8_t*>(board.data()),uint32_t(board.size())}));
+    std::vector<Instance> objects{Instance(w.actors[0])};
+    struct Empty:hal::IFileSystem {hal::Bytes read(const char*) override{return {};}} disk;
+    Scene scene({disk},nullptr);
+    Mission plan(w,objects);
+    Toolbox box(plan,objects,scene);
+    Gamepad cursor;
+    input={};input.usingPad=true;input.pad.lx=.3f;input.pad.pressed=1<<hal::South;
+    cursor.update(input,false,false,false,false);
+    auto view=camera(0,0,1);
+    box.preview(input,view);
+    CHECK(box.hint==3 && box.cell.x==0);
+    box.handle(input,view);
+    CHECK(box.selected==0);
+    box.preview(input,view);
+    CHECK(box.hint==1 && box.cell.x==0 && box.cell.y==0);
     std::vector<std::string> levels{"M0010.PUZ","M0010_SOLVED.PUZ","M1010.PUZ","M4010.PUZ"};
     for(int i=0;i<15;++i) levels.push_back("OTHER"+std::to_string(i));
     Menu menu(levels);

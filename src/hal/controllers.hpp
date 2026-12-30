@@ -8,7 +8,7 @@ class Controllers {
     struct Device {
         SDL_GameController* mapped=nullptr;
         SDL_Joystick* raw=nullptr;
-        unsigned previous=0;
+        unsigned previous=0,taps=0;
         void close(){
             if(mapped) SDL_GameControllerClose(mapped);
             else if(raw) SDL_JoystickClose(raw);
@@ -16,6 +16,13 @@ class Controllers {
     };
     std::map<SDL_JoystickID,Device> devices;
     RawMap map;
+    static constexpr SDL_GameControllerButton codes[]={
+            SDL_CONTROLLER_BUTTON_A,SDL_CONTROLLER_BUTTON_B,SDL_CONTROLLER_BUTTON_X,SDL_CONTROLLER_BUTTON_Y,
+            SDL_CONTROLLER_BUTTON_BACK,SDL_CONTROLLER_BUTTON_START,
+            SDL_CONTROLLER_BUTTON_LEFTSHOULDER,SDL_CONTROLLER_BUTTON_RIGHTSHOULDER,
+            SDL_CONTROLLER_BUTTON_LEFTSTICK,SDL_CONTROLLER_BUTTON_RIGHTSTICK,
+            SDL_CONTROLLER_BUTTON_DPAD_UP,SDL_CONTROLLER_BUTTON_DPAD_DOWN,
+            SDL_CONTROLLER_BUTTON_DPAD_LEFT,SDL_CONTROLLER_BUTTON_DPAD_RIGHT};
 public:
     void add(int index){
         auto id=SDL_JoystickGetDeviceInstanceID(index);
@@ -30,14 +37,15 @@ public:
         if(i!=devices.end()){i->second.close();devices.erase(i);}
     }
     void clear(){while(!devices.empty()) remove(devices.begin()->first);}
+    // Retain taps released between frames. Ignore duplicate joystick events
+    // from mapped controllers.
+    void press(SDL_JoystickID id,int button,bool mapped){
+        auto it=devices.find(id);
+        if(it==devices.end() || bool(it->second.mapped)!=mapped) return;
+        for(int i=0;i<ButtonCount;++i)
+            if((mapped?int(codes[i]):map.buttons[i])==button) it->second.taps|=1u<<i;
+    }
     Pad sample(){
-        static constexpr SDL_GameControllerButton codes[]={
-            SDL_CONTROLLER_BUTTON_A,SDL_CONTROLLER_BUTTON_B,SDL_CONTROLLER_BUTTON_X,SDL_CONTROLLER_BUTTON_Y,
-            SDL_CONTROLLER_BUTTON_BACK,SDL_CONTROLLER_BUTTON_START,
-            SDL_CONTROLLER_BUTTON_LEFTSHOULDER,SDL_CONTROLLER_BUTTON_RIGHTSHOULDER,
-            SDL_CONTROLLER_BUTTON_LEFTSTICK,SDL_CONTROLLER_BUTTON_RIGHTSTICK,
-            SDL_CONTROLLER_BUTTON_DPAD_UP,SDL_CONTROLLER_BUTTON_DPAD_DOWN,
-            SDL_CONTROLLER_BUTTON_DPAD_LEFT,SDL_CONTROLLER_BUTTON_DPAD_RIGHT};
         Pad out;
         for(auto& entry:devices){
             auto& d=entry.second;
@@ -66,7 +74,8 @@ public:
                 if(hat&SDL_HAT_RIGHT) mask|=1u<<Right;
             }
             out.down|=mask;
-            out.pressed|=mask & ~d.previous;
+            out.pressed|=d.taps | (mask & ~d.previous);
+            d.taps=0;
             d.previous=mask;
         }
         return out;

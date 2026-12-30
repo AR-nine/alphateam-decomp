@@ -8,8 +8,8 @@ struct Gamepad {
         using namespace hal;
         if(!in.usingPad){previous=ticks=0;return;}
         const auto& p=in.pad;
-        int dx=int(p.held(Right))-p.held(Left);
-        int dy=int(p.held(Down))-p.held(Up);
+        int dx=int(p.held(Right)||p.hit(Right))-(p.held(Left)||p.hit(Left));
+        int dy=int(p.held(Down)||p.hit(Down))-(p.held(Up)||p.hit(Up));
         int cycle=int(p.hit(RB))-p.hit(LB);
         if(menu){
             if(!dy) dy=int(p.ly>.48f)-int(p.ly<-.48f);
