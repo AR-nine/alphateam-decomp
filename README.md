@@ -4,9 +4,9 @@
 
 The field uses perspective and the original PUZ camera poses. C or the camera icon switches between automatic direction and free orbit. Drag with RMB or Alt + LMB to orbit, drag with MMB to pan, and use the wheel to zoom. Backquote cancels a selection or link.
 
-Click a gadget to open the nearby tool strip. From left to right it turns left, turns right, reverses polarity or turns 180°, starts a connection, and returns the gadget to inventory. Click a valid floor cell to move the selected gadget. The lower steel display reveals the inventory on hover or selection.
+Click a gadget to open the nearby tool strip. From left to right it turns left, turns right, reverses polarity or turns 180°, starts a connection, and returns the gadget to inventory. Click a valid floor cell to move the selected gadget. Open the inventory with the arrow on the left of the console or a number key. During a run, click a lit portrait to follow that agent. The landscape button restores the free view.
 
-Run `alpha.exe --check-world <data-directory> M1020.PUZ` for the planning, contextual and rotated captures, and `alpha.exe --shots <data-directory> M1020.PUZ` for the solved sequence. Captures are written to the working directory. Use a build directory. See [Iteration 13](ITERATION_13_REPORT.md).
+Run `alpha.exe --check-world <data-directory> M1020.PUZ` for the planning, contextual and rotated captures, and `alpha.exe --shots <data-directory> M1020.PUZ` for the solved sequence. Use `alpha.exe --fall-test <data-directory> M1020.PUZ` to capture the original unsolved arrangement at the gap and on the failure screen. Captures are written to the working directory. Use a build directory. See [Iteration 13](ITERATION_13_REPORT.md).
 
 
 [По-русски](README.ru.md) · [Contributing](CONTRIBUTING.md) · [Format notes (RU)](docs/FORMATS.md)

@@ -303,7 +303,9 @@ int main(int argc,char** argv) try {
                     auto p=director.stage,d=director.facing;
                     transform=engine::pose(p.x,p.y,p.z,std::atan2(d.x,-d.y));
                 }
-                if(obj.visible) scene.draw(obj.kind,transform,selected?.12f: (scene.hover==0 && obj.kind=="T0011") || (scene.hover==1 && obj.kind=="T0001")?1.f:world.actors[i].active && !world.actors[i].goal?.06f:0,playback);
+                bool highlighted=(scene.hover==0 && obj.kind=="T0011") || (scene.hover==1 && obj.kind=="T0001");
+                float glow=selected?.12f:highlighted?1.f:world.actors[i].active && !world.actors[i].goal?.06f:0;
+                if(obj.visible) scene.draw(obj.kind,transform,glow,playback);
                 if(obj.visible && enhanced && obj.kind=="T0001" && levels[current]!="MM.PUZ")
                     fx.tvLamp(view,transform,*scene.model(obj.kind));
             }
@@ -395,6 +397,21 @@ int main(int argc,char** argv) try {
                         toolbox.contextAction(context);
                         input.click=false;
                         hud->cue(*host,"ButtonDownSound");
+                    }
+                    if(input.click && mission->state()==engine::Phase::Running){
+                        float x=576*(1+input.x),y=360*(1-input.y);
+                        for(int n=0;n<int(orbit.agents.size());++n){
+                            auto& unit=objects[orbit.agents[n]];
+                            if(!hud->layout.box(unit.kind).has(x,y)) continue;
+                            input.cycle=n-orbit.agent;input.home=true;
+                            if(!director.automatic) input.director=true;
+                            input.click=false;
+                            break;
+                        }
+                        if(hud->layout.box("ICam").has(x,y)){
+                            if(director.automatic) input.director=true;
+                            input.home=true;input.click=false;
+                        }
                     }
                     int oldHot=hud->hot;
                     hud->hot=hud->hit(input.x,input.y);
