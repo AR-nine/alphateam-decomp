@@ -34,6 +34,7 @@ save.json.tmp
 !/third_party/
 
 /docs/*
+!/docs/PARITY_AUDIT.ru.md
 !/docs/FORMATS.md
 /third_party/*
 !/third_party/README.md

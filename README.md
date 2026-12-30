@@ -1,5 +1,8 @@
 # alphateam-decomp
 
+The [behavior audit in Russian](docs/PARITY_AUDIT.ru.md) distinguishes 51 imported solutions from player actions. A scripted sequence using planning methods reproduced 31 solutions. Three missions completed even after removing every editable gadget.
+
+
 ## Perspective camera and contextual tools
 
 The field uses perspective and the original PUZ camera poses. C or the crosshair switches between automatic direction and free orbit. Drag with RMB or Alt + LMB to orbit, drag with MMB to pan, and use the wheel to zoom. Backquote cancels a selection or link.
