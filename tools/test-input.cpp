@@ -13,6 +13,10 @@ int main(){
     event.type=SDL_KEYUP;
     if(SDL_PushEvent(&event)!=1 || !host->poll().activate || host->poll().activate) return 2;
     event.type=SDL_KEYDOWN;
+    event.key.keysym.sym=SDLK_PAGEUP;
+    if(SDL_PushEvent(&event)!=1 || host->poll().page!=-1) return 6;
+    event.key.keysym.sym=SDLK_PAGEDOWN;
+    if(SDL_PushEvent(&event)!=1 || host->poll().page!=1) return 7;
     event.key.keysym.sym=SDLK_ESCAPE;
     if(SDL_PushEvent(&event)!=1 || !host->poll().quit) return 3;
     event={};

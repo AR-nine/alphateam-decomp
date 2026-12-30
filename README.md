@@ -4,7 +4,7 @@
 
 An independent C++17 project exploring the formats and runtime of **LEGO Alpha Team (Windows, 2000)**. The SDL2 and OpenGL 3.3 prototype loads the original textured environment and actor meshes from your own copy of the game.
 
-**M1010 is playable as a route prototype.** The scene contains 12 records, including two direction tiles and an invisible sound source. The simulation follows M1010 waypoints at 60 Hz. It supports planning, a blocked route, the button → panel → door chain, and reaching the exit. The original skeletal animations, general collision physics, menus and level transitions remain unfinished. See the [iteration report in Russian](ITERATION_2_REPORT.md).
+**Iteration 3** loads all 111 PUZ entries in the tested disc edition. Choose a mission by name or switch in the same window. Agents follow a directional graph derived from the layout, with FIN skeletal animation and signal propagation at 60 Hz. The prototype reached the exit in 11 distinct missions using supplied solution layouts. Gadget physics, multi-agent timing and collision detection are partial. See the [test results and limitations in Russian](ITERATION_3_REPORT.md).
 
 ## Build and test without game files
 
@@ -67,13 +67,25 @@ cmake --build build/desktop --config Release
 ./build/desktop/alpha ./extracted_game M1010.PUZ
 ```
 
+## Choose a mission
+
+With extracted_game in the working directory or in an ancestor of the executable, run the following commands from the repository root.
+
+```powershell
+./build/windows/alpha.exe M1020.PUZ
+./build/windows/alpha.exe --tour M1010.PUZ
+./build/windows/alpha.exe --audit
+```
+
+Use PageUp and PageDown to cycle through the archive. The title bar displays the mission, catalog position and simulation state. Switching discards the current plan. Solution variants follow standard entries. Select an _SOLVED.PUZ directly to play a prepared layout. The tour displays five consecutive scenes. The audit loads the full catalog without a window and runs each scene for 600 ticks. Its exit status checks loading. Inspect the trial lines for completion.
+
 ## Play M1010
 
 1. Click a yellow direction tile to rotate it clockwise. Leave the upper tile pointing down and turn the lower one left. Clicking the wall panel previews the door signal.
 2. Press Space, Enter or controller A to run. The agent follows the tiles, presses the button and waits for the door. The title bar shows the current phase.
 3. Press R to return to planning with the tile directions preserved. Arrow keys pan, the wheel zooms and Esc exits.
 
-Run **alpha --headless ./extracted_game M1010.PUZ** for the automated solution. Use **--smoke** in place of **--headless** for a five-second graphics check. It writes frame.bmp and finish.bmp in the working directory. Use a build directory for these local screenshots. CTest adds the input and graphical checks when configured with -DGRAPHICS_TESTS=ON and -DGAME_DATA pointing to your files. A live OpenGL display is required.
+Run **alpha --headless ./extracted_game M1010.PUZ** for a 300-tick trial using a matching _SOLVED layout when available. Use **--smoke** in place of **--headless** for a five-second graphics check. It writes frame.bmp, run.bmp and finish.bmp in the working directory. Use a build directory for these local screenshots. CTest adds the input and graphical checks when configured with -DGRAPHICS_TESTS=ON and -DGAME_DATA pointing to your files. A live OpenGL display is required.
 
 ## Project scope
 

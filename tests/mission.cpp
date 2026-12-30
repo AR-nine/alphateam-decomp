@@ -27,6 +27,29 @@ int main(int argc,char** argv){
     if(disk) CHECK(world.count==12);
     std::vector<engine::Instance> objects;
     for(unsigned i=0;i<world.count;++i) objects.emplace_back(world.actors[i]);
+    if(disk){
+        auto model=engine::parseModel(hal::member(disk->read("Fin.pac"),"T0011.FIN"));
+        CHECK(model.animate);
+        auto rest=model.batches;
+        auto changed=[&](){
+            unsigned count=0;
+            for(auto& [key,batch]:model.batches){
+                auto& v=rest.at(key).vertices;
+                for(size_t i=0;i<v.size();++i){
+                    auto& p=batch.vertices.at(i);
+                    if(p.x!=v[i].x || p.y!=v[i].y || p.z!=v[i].z) ++count;
+                }
+            }
+            return count;
+        };
+        model.animate(model,{engine::Motion::Run,6});
+        CHECK(changed()>100);
+        rest=model.batches;
+        model.animate(model,{engine::Motion::Run,30});
+        CHECK(changed()==0);
+        model.animate(model,{engine::Motion::Press,8});
+        CHECK(changed()>100);
+    }
     engine::Mission m(world,objects);
     unsigned lower=world.count,agent=world.count;
     for(unsigned i=0;i<world.count;++i){

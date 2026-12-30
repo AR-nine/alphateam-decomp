@@ -9,6 +9,7 @@
 !/CONTRIBUTING.md
 !/DECISIONS.md
 !/ITERATION_2_REPORT.md
+!/ITERATION_3_REPORT.md
 !/CMakeLists.txt
 !/requirements.txt
 !/docs/
@@ -46,6 +47,7 @@ __pycache__/
 *.dat
 *.avi
 *.wav
+*.bmp
 *.zip
 *.7z
 *.env
