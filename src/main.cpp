@@ -11,13 +11,14 @@
 
 int main(int argc,char** argv) try {
     const bool smoke=argc>1 && std::strcmp(argv[1],"--smoke")==0;
+    bool showcase=argc>1 && std::strcmp(argv[1],"--showcase")==0;
     bool preview=argc>1 && std::strcmp(argv[1],"--intro-test")==0;
     bool headless=argc>1 && std::strcmp(argv[1],"--headless")==0;
     bool audit=argc>1 && std::strcmp(argv[1],"--audit")==0;
     bool full=argc>1 && std::strcmp(argv[1],"--gl-audit")==0;
     bool tour=full || (argc>1 && std::strcmp(argv[1],"--tour")==0);
     headless|=audit;
-    int first=(preview || headless || smoke || audit || tour)?2:1;
+    int first=(showcase || preview || headless || smoke || audit || tour)?2:1;
     auto upper=[](std::string text){
         for(auto& c:text) if(c>='a' && c<='z') c-=32;
         return text;
@@ -48,7 +49,12 @@ int main(int argc,char** argv) try {
         return x==y?a<b:x<y;
     });
     if(levels.empty()) throw std::runtime_error("No PUZ files");
-    auto requested=argc>first?upper(argv[first]):audit?levels.front():"M1010.PUZ";
+    using engine::Screen;
+    engine::Panel panel;
+
+    bool home=!headless && !smoke && !tour && !preview && argc==first;
+    if(home) panel.show(Screen::Headquarters);
+    auto requested=home?"MM.PUZ":argc>first?upper(argv[first]):audit?levels.front():"M1010.PUZ";
     auto it=std::find(levels.begin(),levels.end(),requested);
     if(it==levels.end()) throw std::runtime_error("Unknown puzzle "+requested);
     int current=int(it-levels.begin()),total=int(levels.size());
@@ -63,7 +69,7 @@ int main(int argc,char** argv) try {
     if(smoke || tour) throw std::runtime_error("Rebuild with DESKTOP=ON");
     headless=true;
 #endif
-    if(host && (preview || (argc==first && !tour && !smoke))){
+    if(host && (preview || (home && !showcase))){
         auto path=fs::absolute(argv[0]).parent_path()/"intro.cache";
         if(!fs::exists(path)) path=path.parent_path().parent_path()/"intro.cache";
         if(auto movie=hal::video(path)){
@@ -224,6 +230,12 @@ int main(int argc,char** argv) try {
             auto view=engine::camera((cx+followX)*scale,(cy+followY)*scale,zoom*scale);
             if(enhanced) fx.update(*mission,toolbox,objects,scene);
             host->environment(enhanced?fx.air:hal::Atmosphere{});
+            if(levels[current]=="MM.PUZ"){
+                // HQ camera in Z-up coordinates. Forward is local +Y.
+                auto eye=engine::multiply(engine::pose(0,0,0,1.19f,-.0495253f,-.0220175f,-.99853f),
+                                          engine::pose(-165.f,199.f,-72.f));
+                view=engine::multiply({.72f,0,0,0, .07f,0,1.001f,1, 0,1.152f,0,0, 0,0,-4,0},eye);
+            }
             host->begin(view);
             for(unsigned i=0;i<world.count;++i){
                 const auto& obj=objects[i];
@@ -232,7 +244,7 @@ int main(int argc,char** argv) try {
             }
             if(enhanced) host->effects(fx.triangles);
             if(debug) hud->wires(*mission,toolbox,objects,view);
-            hud->draw(levelName,*mission,toolbox,objects);
+            if(panel.screen==Screen::Game && !menu.open) hud->draw(levelName,*mission,toolbox,objects);
         };
         auto soundtrack=[&](){
             int episode=levelName[0]=='M' && levelName[1]>='1' && levelName[1]<='4'?levelName[1]-'0':1;
@@ -244,7 +256,14 @@ int main(int argc,char** argv) try {
             bool ok=host->music(data);
             std::printf("music=%s status=%s\n",track.c_str(),ok && (muted || data)?"ok":"unavailable");
         };
-        Clock::time_point pauseStart{};
+        Clock::time_point pauseStart=Clock::now();
+        auto selectLevel=[&](std::string key,Screen screen){
+            auto pos=std::find(levels.begin(),levels.end(),key);
+            if(pos==levels.end()) throw std::runtime_error("Missing level "+key);
+            page=int(pos-levels.begin())-current;
+            if(!page) page=total;
+            panel.show(screen);
+        };
 
         while(!automatic || world.ticks<300){
             if(host){
@@ -252,11 +271,67 @@ int main(int argc,char** argv) try {
                 if(input.quit) return automatic || tour?2:0;
                 if(input.debug) debug=!debug;
                 if(input.mute) muted=!muted;
+                if(!automatic && !tour && !menu.open && panel.screen==Screen::Game &&
+                   (mission->state()==engine::Phase::Complete || mission->state()==engine::Phase::Blocked)){
+                    panel.show(mission->state()==engine::Phase::Complete?Screen::Victory:Screen::Failure);
+                    pauseStart=Clock::now();
+                }
+                if(!automatic && !menu.open && panel.screen!=Screen::Game){
+                    if(input.page && panel.screen!=Screen::Headquarters && panel.screen!=Screen::Settings){
+                        page=input.page;panel.show(Screen::Brief);break;
+                    }
+                    auto state=panel.screen;
+                    auto pick=panel.pick(input,int(panel.buttons(muted,enhanced).size()));
+                    if(state==Screen::Headquarters){
+                        if(pick==0){selectLevel("M0010.PUZ",Screen::Brief);break;}
+                        if(pick==1) input.menu=true;
+                        else input.menu=false;
+                        if(pick==2) panel.show(Screen::Settings);
+                        if(pick==3) return 0;
+                    }else if(state==Screen::Settings){
+                        if(pick==0) muted=!muted;
+                        if(pick==1) enhanced=!enhanced;
+                        if(input.menu || pick==2) panel.show(Screen::Headquarters);
+                        input.menu=false;
+                    }else{
+                        if(pick==2){selectLevel("MM.PUZ",Screen::Headquarters);break;}
+                        if(state==Screen::Victory && pick==0){
+                            int next=current;
+                            do {next=(next+1)%total;}
+                            while(next!=current && (levels[next].size()!=9 || levels[next][0]!='M'));
+                            selectLevel(levels[next],Screen::Brief);break;
+                        }
+                        if(state==Screen::Brief && pick==1) input.menu=true;
+                        else if(input.reset || pick==0 || pick==1){
+                            mission->reset();
+                            world.ticks=0;
+                            if(!input.reset && pick==0 && state==Screen::Failure) mission->run();
+                            panel.show(Screen::Game);
+                            start=Clock::now();
+                            input={};
+                        }
+                    }
+                    if(!input.menu){
+                        soundtrack();
+                        drawScene();
+                        if(panel.screen!=Screen::Game) hud->panel(panel,levelName,muted,enhanced,objects);
+                        if(showcase){
+                            if(state==Screen::Headquarters){host->capture("hq.bmp");selectLevel("M1010.PUZ",Screen::Brief);}
+                            else {host->capture("brief.bmp");host->present();return 0;}
+                            host->present();break;
+                        }
+                        host->present();
+                        std::this_thread::sleep_for(std::chrono::milliseconds(16));
+                        continue;
+                    }
+                }
                 if(!automatic && (input.menu || menu.open)){
                     if(!menu.open) pauseStart=Clock::now();
                     auto action=menu.input(input,current);
                     if(action==engine::Menu::Action::Quit) return 0;
                     if(action==engine::Menu::Action::Restart || action==engine::Menu::Action::Choose){
+                        panel.show(action==engine::Menu::Action::Choose?Screen::Brief:
+                                   levels[current]=="MM.PUZ"?Screen::Headquarters:Screen::Game);
                         page=action==engine::Menu::Action::Restart?total:menu.choice()-current;
                         if(!page) page=total;
                         break;
@@ -269,6 +344,7 @@ int main(int argc,char** argv) try {
                         std::this_thread::sleep_for(std::chrono::milliseconds(16));
                         continue;
                     }
+                    if(panel.screen!=Screen::Game) continue;
                     start+=Clock::now()-pauseStart;
                     input={};
                 }
@@ -332,7 +408,11 @@ int main(int argc,char** argv) try {
             }
             std::this_thread::sleep_until(start+std::chrono::nanoseconds(world.ticks*1000000000LL/60));
         }
-        if(page){current=(current+page+total)%total;continue;}
+        if(page){
+            current=(current+page+total)%total;
+            if(!tour && !audit && levels[current]=="MM.PUZ") panel.show(Screen::Headquarters);
+            continue;
+        }
         bool complete=mission->state()==engine::Phase::Complete;
         std::printf("ticks=%u door=%d complete=%d elapsed=%.3f\n",unsigned(world.ticks),
                     int(mission->open()),int(complete),std::chrono::duration<double>(Clock::now()-start).count());

@@ -5,11 +5,19 @@ namespace engine {
 class Hud {
     hal::IRenderer& renderer;
     Bytes font;
-    unsigned atlas;
+    unsigned atlas,second;
+    Resources assets;
+    std::string locale;
+    std::map<std::string,unsigned> art;
+    std::vector<Vertex> extended;
+    void picture(std::string,float,float,float,float);
+    std::string localized(std::string,const std::string&);
+    void flush();
     std::vector<Vertex> panels,letters;
     void text(float,float,float,unsigned,const std::string&);
 public:
     Hud(Resources,hal::IRenderer&);
+    void panel(const Panel&,const std::string&,bool,bool,const std::vector<Instance>&);
     void wires(const Mission&,const Toolbox&,const std::vector<Instance>&,const Matrix&);
     void menu(const Menu&,bool muted);
     void draw(const std::string&,const Mission&,const Toolbox&,const std::vector<Instance>&);

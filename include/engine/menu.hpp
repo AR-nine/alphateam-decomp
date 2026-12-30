@@ -3,6 +3,14 @@
 #include <string>
 #include <vector>
 namespace engine {
+enum class Screen { Game, Headquarters, Settings, Brief, Victory, Failure };
+struct Panel {
+    Screen screen=Screen::Game;
+    int selected=0;
+    void show(Screen next){screen=next;selected=0;}
+    int pick(const hal::Input& input,int count);
+    std::vector<std::string> buttons(bool muted,bool effects) const;
+};
 struct Menu {
     enum class Action { None, Resume, Restart, Choose, Quit };
     static constexpr int rows=8;

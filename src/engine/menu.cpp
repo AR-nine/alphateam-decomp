@@ -1,6 +1,26 @@
 #include "engine/menu.hpp"
 #include <algorithm>
 namespace engine {
+int Panel::pick(const hal::Input& in,int count){
+    if(count<=0) return -1;
+    selected=(selected+count+in.vertical+in.cycle)%count;
+    if(in.click){
+        float x=(in.x+1)*576,y=(1-in.y)*360-365;
+        if(x>=66 && x<416 && y>=0 && y<66*count && int(y)%66<54)
+            return selected=int(y)/66;
+    }
+    return in.activate?selected:-1;
+}
+std::vector<std::string> Panel::buttons(bool muted,bool effects) const {
+    switch(screen){
+    case Screen::Headquarters:return {"NEW GAME","SELECT MISSION","SETTINGS","EXIT"};
+    case Screen::Settings:return {muted?"MUSIC    OFF":"MUSIC    ON",effects?"EFFECTS    HIGH":"EFFECTS    LOW","BACK"};
+    case Screen::Brief:return {"START MISSION","MISSION LIST","HEADQUARTERS"};
+    case Screen::Victory:return {"NEXT MISSION","REPLAY","HEADQUARTERS"};
+    case Screen::Failure:return {"RETRY","EDIT PLAN","HEADQUARTERS"};
+    default:return {};
+    }
+}
 void Menu::filter(int group,int current){
     episode=group;
     cursor=0;
