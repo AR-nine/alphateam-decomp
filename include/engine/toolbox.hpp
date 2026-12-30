@@ -6,7 +6,7 @@ class Toolbox {
     const std::vector<Instance>& objects;
     struct Point {float x,y,z;};
     std::vector<Point> slots;
-    std::vector<std::array<Point,3>> floors;
+    std::vector<Platform> floors;
     bool drop(unsigned,float,float,const Matrix&);
 public:
     int selected=-1;

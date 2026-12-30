@@ -12,27 +12,17 @@ Toolbox::Toolbox(Mission& m,const std::vector<Instance>& list,const Scene& scene
         auto model=scene.model(o.kind);
         if(!model) continue;
         auto transform=o.matrix();
-        for(auto& pair:model->batches){
-            auto& v=pair.second.vertices;
-            for(size_t j=0;j+2<v.size();j+=3){
-                std::array<Point,3> tri{};
-                for(int n=0;n<3;++n){
-                    auto& p=v[j+n];
-                    auto component=[&](int k){
-                        return transform[k]*p.x+transform[k+4]*p.y+transform[k+8]*p.z+transform[k+12];
-                    };
-                    tri[n]={component(0),component(1),component(2)};
-                }
-                auto [a,b,c]=tri;
-                if(std::abs(a.z-b.z)>1 || std::abs(a.z-c.z)>1) continue;
-                if(std::abs((b.x-a.x)*(c.y-a.y)-(c.x-a.x)*(b.y-a.y))<50) continue;
-                for(auto& anchor:list){
-                    if(anchor.kind[0]!='U' && anchor.kind[0]!='T' && anchor.kind.rfind("OG001",0)!=0) continue;
-                    if(std::abs(anchor.z-a.z)>5) continue;
-                    for(auto& point:tri) point.z=anchor.z;
-                    floors.push_back(tri);break;
-                }
-            }
+        for(auto box:model->floors){
+            auto rotate=[&](float& x,float& y){
+                float old=x;
+                x=transform[0]*old+transform[4]*y;
+                y=transform[1]*old+transform[5]*y;
+            };
+            rotate(box.x,box.y);
+            rotate(box.ux,box.uy);
+            rotate(box.vx,box.vy);
+            box.x+=o.x;box.y+=o.y;box.z+=o.z;
+            floors.push_back(box);
         }
     }
 }
@@ -50,13 +40,10 @@ bool Toolbox::drop(unsigned id,float x,float y,const Matrix& v){
         auto p=ray(slot.z);
         if(std::hypot(p.x-slot.x,p.y-slot.y)<=12) return mission.place(id,slot.x,slot.y,slot.z);
     }
-    for(auto& tri:floors){
-        auto [a,b,c]=tri;
-        if(found && a.z<=best.z) continue;
-        auto p=ray(a.z);
-        auto side=[&](Point s,Point t){return (t.x-s.x)*(p.y-s.y)-(t.y-s.y)*(p.x-s.x);};
-        float u=side(a,b),w=side(b,c),q=side(c,a);
-        if(std::min({u,w,q})>=0 || std::max({u,w,q})<=0){best=p;found=true;}
+    for(const auto& floor:floors){
+        if(found && floor.z<=best.z) continue;
+        auto p=ray(floor.z);
+        if(floor.contains(p.x,p.y)){best=p;found=true;}
     }
     return found && mission.place(id,best.x,best.y,best.z);
 }

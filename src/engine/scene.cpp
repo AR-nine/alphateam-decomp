@@ -84,6 +84,33 @@ struct Graph {
         return k=="NiNode" || k=="NiLODNode" || k=="NiBillboardNode" ||
                k=="Ni3dsAnimationNode" || k=="Ni3dsBone" || k=="DDUnit" || k=="DDEnv";
     }
+    std::vector<Platform> floors;
+    size_t bounds(size_t pos,unsigned depth=0){
+        if(depth>32) throw std::runtime_error("Too many nested collision groups");
+        unsigned type=r.u(pos);pos+=4;
+        if(type==4 || type==6){
+            unsigned count=r.u(pos);pos+=4;
+            if(count>4096) throw std::runtime_error("Invalid collision group");
+            for(unsigned i=0;i<count;++i) pos=bounds(pos,depth+1);
+            return pos;
+        }
+        if(type==5){r.at(pos,16);return pos+16;}
+        if(type==0 || type==2){
+            size_t length=type==0?17:29;
+            r.at(pos,length);return pos+length;
+        }
+        if(type!=1) throw std::runtime_error("Unknown DDEnv collision record");
+        r.at(pos,61);
+        // Center, three basis vectors, half extents and one flag byte.
+        float up=std::abs(r.f(pos+44));
+        float top=r.f(pos+8)+up*r.f(pos+56);
+        float level=36*std::round(top/36);
+        if(up>.9999f && std::abs(level-top)<1.f){
+            floors.push_back({r.f(pos),r.f(pos+4),level,r.f(pos+12),r.f(pos+16),
+                              r.f(pos+24),r.f(pos+28),r.f(pos+48),r.f(pos+52)});
+        }
+        return pos+61;
+    }
     explicit Graph(Bytes b):r{b}{
         if(!b || r.str(0,11)!="Dweezil 23\n" || r.str(b.size-11,11)!="End Of File")
             throw std::runtime_error("Unknown FIN version");
@@ -112,7 +139,8 @@ struct Graph {
                 size_t pos=j+77+r.u(j+4);
                 size_t tail=pos+12+4ull*r.u(pos);
                 // A non-null collision bound precedes the child array.
-                if(r.u(tail-4)){
+                if(n.type=="DDEnv" && r.u(tail-4)) tail=bounds(tail);
+                else if(r.u(tail-4)){
                     size_t stop=std::min<size_t>(b.size-13,tail+8192);
                     while(tail<stop && !(r.u(tail)==2 && !r.u(tail+4) && *r.at(tail+8,1)==1)) ++tail;
                     if(tail>=stop) continue;
@@ -316,6 +344,7 @@ struct Graph {
 Model parseModel(Bytes b){
     auto graph=std::make_shared<Graph>(b);
     Model model;
+    model.floors=std::move(graph->floors);
     for(auto id:graph->meshes) graph->append(model,id);
     graph->readAnimation();
     if(!graph->tracks.empty()){

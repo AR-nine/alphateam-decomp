@@ -105,6 +105,17 @@ int main(int argc,char** argv){
         for(unsigned i=0;i<puzzle->count;++i) list.emplace_back(puzzle->actors[i]);
         engine::Scene scene({*disk},nullptr);
         scene.load("E1020");
+        auto model=scene.model("E1020");
+        CHECK(model && model->floors.size()>=12);
+        bool supported=false;
+        for(auto& box:model->floors){
+            if(box.z==108 && box.contains(-500,-90)) supported=true;
+            CHECK(!box.contains(30000,30000));
+        }
+        CHECK(supported);
+        engine::Platform rotated{10,20,36,0,1,-1,0,20,5};
+        CHECK(rotated.contains(15,40) && !rotated.contains(16,40));
+        CHECK(!rotated.contains(10,41));
         engine::Mission plan(*puzzle,list);
         engine::Toolbox box(plan,list,scene);
         auto view=engine::camera(0,0,1);

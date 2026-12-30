@@ -23,7 +23,16 @@ struct Batch {
     std::vector<Vertex> vertices;
     unsigned mesh=0,base=0,light=0;
 };
+struct Platform {
+    float x,y,z,ux,uy,vx,vy,width,depth;
+    bool contains(float px,float py) const {
+        float dx=px-x,dy=py-y;
+        float a=dx*ux+dy*uy,b=dx*vx+dy*vy;
+        return a>=-width && a<=width && b>=-depth && b<=depth;
+    }
+};
 struct Model {
+    std::vector<Platform> floors;
     std::map<std::pair<std::string,std::string>,Batch> batches;
     unsigned shapes=0;
     std::function<void(Model&,Playback)> animate;
