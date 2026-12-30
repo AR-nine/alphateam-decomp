@@ -37,9 +37,19 @@ public:
         const char* reward[]={"MenuRewardContinueButton","MenuRewardInstantReplayButton","MenuRewardReturnHQButton"};
         return won?reward[j]:j?"MenuAbortReturnHQButton":"MenuAbortTryAgainButton";
     }
+    static Rect context(ScreenPoint p){
+        float x=576*(1+p.x),y=360*(1-p.y);
+        if(!p.valid || x<0 || x>1152 || y<0 || y>610) return {};
+        return {std::clamp(x-130,6.f,886.f),y>114?y-106:y+32,260,62};
+    }
+    Rect popup{};
+    int contextHit(float x,float y) const {
+        float u=576*(x+1),v=360*(1-y);
+        return popup.w && popup.has(u,v)?int((u-popup.x)/52):-1;
+    }
     Rect slot(int i) const {return {249.f+72*i,611,72,98};}
     Rect control(int i) const {
-        if(i==0 || i==4) return layout.box(i?"Menu":"GoStop");
+        if(i==0 || i==4) return {i?68.f:1001.f,617,84,84};
         return {975.f+52*(i-1),17,46,46};
     }
     int hit(float x,float y) const {

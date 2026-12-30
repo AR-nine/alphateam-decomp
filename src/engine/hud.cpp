@@ -75,8 +75,10 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
     bool plan=phase==Phase::Planning;
     bool ru=profile && profile->russian;
     auto title=catalog.mission(level,ru);
-    centered({121,11,470,38},23,0x001525,title);
-    centered({120,9,470,38},23,0xffffb2,title);
+    if(debug){
+        centered({121,11,470,38},23,0x001525,title);
+        centered({120,9,470,38},23,0xffffb2,title);
+    }
     if(debug) text(12,127,15,white,level);
     if(m.data().training){
         const char* en[]={"","Space: follow all four floor arrows","L: power switch, then lift","L: motor, then laser","L: winch, pulley, then seesaw"};
@@ -94,33 +96,51 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
         text(32,91,16,gold,tip);
     }
     auto& tools=m.inventory();
-    auto bg=layout.box("TBoxBGBut");
-    if(plan && !tools.empty()){
-        quad(panels,bg.x,bg.y,bg.w,bg.h,0x00038c,0,0,0,0,.8f);
+    // GUI.TGA: two steel end caps, a vertical display strip and four lamps.
+    tile(0,600,239,120,117,67,139,94);
+    tile(913,600,239,120,117,162,139,94);
+    if(art["GUI.TGA"]){
+        size_t first=skin.size();
+        tile(238,600,676,120,4,73,93,181);
+        for(size_t i=first;i<skin.size();++i){
+            auto& v=skin[i];
+            float x=(v.x+1)*576,y=(1-v.y)*360;
+            v.u=(4.5f+(y-600)*92/120)/256;
+            v.v=(74+(x-238)*179/676)/256;
+        }
+    }
+    bool rack=plan && !tools.empty() && (box.selected>=0 || box.hover>=0 ||
+        std::any_of(tools.begin(),tools.end(),[&](unsigned id){return !objects[id].visible;}));
+    if(plan && !rack) centered({250,625,652,64},24,0x54c5ff,title);
+    if(rack){
         for(int j=box.first();j<std::min(int(tools.size()),box.first()+Toolbox::perPage);++j){
             auto r=slot(j-box.first());
             auto& item=objects[tools[j]];
-            if(j==box.selected || j==box.hover) quad(panels,r.x,r.y,r.w,r.h,0x00bbff,0,0,0,0,.56f);
+            if(j==box.selected || j==box.hover) text(r.x+27,r.y+25,17,gold,"*");
             int count=0;
             for(auto id:tools) if(!objects[id].visible && objects[id].kind==item.kind) ++count;
-            text(r.x+3,r.y+20,15,0x64ccff,std::to_string(j-box.first()+1));
-            text(r.x+r.w-23,r.y+21,17,0xffffb2,std::to_string(count));
+            text(r.x+3,r.y+25,15,0x64ccff,std::to_string(j-box.first()+1));
+            text(r.x+r.w-23,r.y+25,17,0xffffb2,std::to_string(count));
             centered({r.x,r.y+70,r.w,23},16,white,catalog.unit(item.kind,ru));
-            if(j==box.hover || (box.hover<0 && j==box.selected)){
+            if(j==box.hover){
                 auto body=catalog.get(item.kind+" desc",ru,catalog.unit(item.kind,ru));
                 quad(panels,260,515,632,84,0x003643,0,0,0,0,.89f);
                 paragraph(275,521,602,71,18,0x83dbff,body);
             }
         }
     }
-    chrome();
-    for(int j=0;j<5;++j){
+    for(int j:{0,4}){
         auto r=control(j);
-        std::string key=j==0?(plan?"GO":"STOP"):j==1?"ROTATECCW":j==2?"NEXT_CAM":j==3?(smart?"SMARTCAMON":"SMARTCAMOFF"):"MENU";
+        tile(r.x,r.y,r.w,r.h,j==4?(hot==4?193:1):(plan?65:129),0,62,63);
+    }
+    chrome();
+    for(int j=1;j<=3;++j){
+        auto r=control(j);
+        std::string key=j==1?"ROTATECCW":j==2?"NEXT_CAM":(smart?"ICAM":"CURSOR_NAV_ORBIT");
         if(hot==j && assets.get("Etc.pac",(key+"_ROLL.TGA").c_str())) key+="_ROLL";
         picture(key+".TGA",r.x,r.y,r.w,r.h);
     }
-    if(plan){
+    if(rack){
         for(int j=box.first();j<std::min(int(tools.size()),box.first()+Toolbox::perPage);++j){
             auto r=slot(j-box.first());
             auto kind=objects[tools[j]].kind;
@@ -128,11 +148,11 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
             if(assets.get("Etc.pac",key.c_str())) picture(key,r.x+10,r.y+18,52,52);
             else if(scene && scene->model(kind)) miniature(*scene->model(kind),r);
         }
-        if(tools.size()>Toolbox::perPage) picture("TOOLBOXARROW.TGA",118,632,36,36);
-        picture("CORDICON.TGA",1006,628,42,42);
-        picture("ROTATECW.TGA",1050,628,42,42);
-        picture("CLOSE.TGA",1094,628,42,42);
-    }else{
+        if(tools.size()>Toolbox::perPage) picture("TOOLBOXARROW.TGA",155,630,36,36);
+        picture("CORDICON.TGA",906,628,40,40);
+        picture("ROTATECW.TGA",946,628,40,40);
+        picture("CLOSE.TGA",195,628,40,40);
+    }else if(!plan){
         for(auto& o:objects) if(o.kind.compare(0,4,"T001")==0){
             auto r=layout.box(o.kind);
             if(r.w) picture(o.kind+".TGA",r.x,r.y,r.w,r.h);
@@ -166,6 +186,25 @@ void Hud::miniature(const Model& model,Rect r){
     }
 }
 void Hud::marker(const Toolbox& box,const Matrix& view,bool planning){
+    popup={};
+    if(planning && box.selected>=0){
+        auto focus=box.anchor(view);
+        popup=context(focus);
+        if(popup.w){
+            std::vector<Vertex> frame;
+            auto r=popup;
+            quad(frame,r.x,r.y,r.w,r.h,0x003643,0,0,0,0,.9f);
+            for(float edge:{0.f,r.h-2}) quad(frame,r.x,r.y+edge,r.w,2,cyan);
+            for(float edge:{0.f,r.w-2}) quad(frame,r.x+edge,r.y,2,r.h,cyan);
+            renderer.overlay(0,frame);
+            const char* icons[]={"ROTATECCW","ROTATECW","CURSOR_NAV_PIVOT","CORDICON","CLOSE"};
+            for(int i=0;i<5;++i){
+                std::string icon=icons[i];
+                if(i==contextHit(cursorX,cursorY) && assets.get("Etc.pac",(icon+"_ROLL.TGA").c_str())) icon+="_ROLL";
+                picture(icon+".TGA",r.x+6+i*52,r.y+11,40,40);
+            }
+        }
+    }
     if(pad && planning){
         float x=cursorX,y=cursorY;
         if(box.hint){

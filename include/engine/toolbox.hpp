@@ -18,6 +18,13 @@ public:
     const auto& targets() const {return slots;}
     const auto& platforms() const {return floors;}
     int selected=-1;
+    ScreenPoint anchor(const Matrix& v) const {
+        if(selected<0 || selected>=int(mission.inventory().size())) return {};
+        auto& o=objects[mission.inventory()[selected]];
+        if(o.visible) return project(v,o.x,o.y,o.z+4);
+        return hint?project(v,cell.x,cell.y,cell.z+4):ScreenPoint{};
+    }
+    void contextAction(int action);
     bool invalid=false,linkMode=false;
     static constexpr int perPage=9;
     int first() const {return selected<0?0:selected/perPage*perPage;}

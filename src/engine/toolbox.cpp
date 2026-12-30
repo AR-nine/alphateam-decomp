@@ -50,6 +50,23 @@ void Toolbox::preview(const hal::Input& in,const Matrix& v){
     }
     if(!hint && locate(in.x,in.y,v,cell)) hint=4;
 }
+void Toolbox::contextAction(int action){
+    if(selected<0 || selected>=int(mission.inventory().size()) || mission.state()!=Phase::Planning) return;
+    unsigned id=mission.inventory()[selected];
+    invalid=false;
+    switch(action){
+        case 0: for(int n=0;n<3;++n) mission.select(id);break;
+        case 1: mission.select(id);break;
+        case 2:
+            if(!mission.reverse(id)){mission.select(id);mission.select(id);}
+            break;
+        case 3:
+            route.clear();linkMode=true;
+            if(mission.data().actors[id].outputs) route.push_back(id);
+            selected=-1;break;
+        case 4: invalid=!mission.store(id);break;
+    }
+}
 void Toolbox::handle(const hal::Input& raw,const Matrix& v){
     auto in=raw;
     if(in.click && in.y<=-.70555f && in.y>-.8f && in.x>=.4f){
@@ -110,7 +127,7 @@ void Toolbox::handle(const hal::Input& raw,const Matrix& v){
         return;
     }
     unsigned id=selected>=0?items[selected]:pick;
-    if(in.usingPad && in.click && selected<0 && pick<objects.size()){
+    if(in.click && selected<0 && pick<objects.size()){
         auto pos=std::find(items.begin(),items.end(),pick);
         if(pos!=items.end()){selected=int(pos-items.begin());return;}
     }

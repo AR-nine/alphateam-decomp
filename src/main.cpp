@@ -378,6 +378,12 @@ int main(int argc,char** argv) try {
                     continue;
                 }
                 if(!automatic && !menu.open && panel.screen==Screen::Game){
+                    int context=hud->contextHit(worldX,worldY);
+                    if(context>=0 && input.click){
+                        toolbox.contextAction(context);
+                        input.click=false;
+                        hud->cue(*host,"ButtonDownSound");
+                    }
                     int oldHot=hud->hot;
                     hud->hot=hud->hit(input.x,input.y);
                     if(hud->hot>=0 && oldHot!=hud->hot) hud->cue(*host,"ButtonOverSound");
@@ -547,10 +553,10 @@ int main(int argc,char** argv) try {
                     if(card){input.x=(x-249)/324-1;input.y=-.9f;}
                     else {
                         if(input.click && y>=628 && y<670){
-                            if(x>=1006 && x<1050){toolbox.linkMode=!toolbox.linkMode;toolbox.selected=-1;toolbox.route.clear();}
-                            if(x>=1050 && x<1092) input.reverse=true;
-                            if(x>=1094 && x<1136) input.cancel=true;
-                            if(x>=118 && x<154 && mission->inventory().size()>engine::Toolbox::perPage)
+                            if(x>=906 && x<946){toolbox.linkMode=!toolbox.linkMode;toolbox.selected=-1;toolbox.route.clear();}
+                            if(x>=946 && x<986) input.reverse=true;
+                            if(x>=195 && x<236) input.cancel=true;
+                            if(x>=155 && x<195 && mission->inventory().size()>engine::Toolbox::perPage)
                                 toolbox.selected=toolbox.first()+9<int(mission->inventory().size())?toolbox.first()+9:0;
                         }
                         input.click=input.remove=input.rotate=false;
@@ -622,6 +628,22 @@ int main(int argc,char** argv) try {
                     host->capture((std::string(levelName)+(padPreview?"-pad.bmp":".bmp")).c_str());
                     if(fraction<=.05f) return 3;
                     if(!padPreview){
+                        for(unsigned j=0;j<mission->inventory().size();++j){
+                            toolbox.selected=int(j);
+                            auto p=toolbox.anchor(v);
+                            if(p.valid && std::abs(p.x)<.78f && std::abs(p.y)<.56f){
+                                hal::Input hover{};
+                                hover.x=p.x;hover.y=p.y;
+                                toolbox.preview(hover,v);
+                                drawScene();
+                                host->capture((std::string(levelName)+"-context.bmp").c_str());
+                                break;
+                            }
+                        }
+                        toolbox.selected=-1;
+                        toolbox.hint=0;
+                    }
+                    if(!padPreview){
                         hal::Input turn{};
                         turn.held=1;
                         for(int tick=0;tick<45;++tick) orbit.step(turn,objects,false);
@@ -638,6 +660,7 @@ int main(int argc,char** argv) try {
                 if(tour && !visited && world.ticks==2) host->capture("planning.bmp");
                 if(smoke && world.ticks==1) host->capture("frame.bmp");
                 if(smoke && world.ticks==54) host->capture("run.bmp");
+                if(shots && world.ticks==95) host->capture("simulation.bmp");
                 if(shots && mission->state()==engine::Phase::Complete){
                     if(director.elapsed==director.closeStart+32) host->capture("victory-shot.bmp");
                     if(director.ready()){host->capture("opened.bmp");return 0;}
