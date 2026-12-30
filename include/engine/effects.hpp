@@ -5,7 +5,10 @@ struct Effects {
     bool shadows=true,particles=true;
     hal::Atmosphere air;
     std::vector<Vertex> triangles;
+    unsigned blue=0;
+    std::vector<Vertex> coronas;
     explicit Effects(Bytes);
+    void tvLamp(const Matrix&,const Matrix&,const Model&);
     void update(const Mission&,const Toolbox&,const std::vector<Instance>&,const Scene&);
 };
 }

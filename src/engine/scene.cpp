@@ -456,6 +456,12 @@ void Scene::load(const std::string& name){
     size_t faces=0;
     for(auto& [surface,batch]:model.batches){
         batch.base=loadTexture(surface.first);
+        if(surface.first=="CHEV00.TGA" && renderer){
+            for(unsigned i=1;i<=4;++i){
+                auto name="CHEV0"+std::to_string(i)+".TGA";
+                if(assets.get("Map.pac",name.c_str())) loadTexture(name);
+            }
+        }
         batch.light=loadTexture(surface.second);
         faces+=batch.vertices.size()/3;
         if(renderer) batch.mesh=renderer->geometry(batch.vertices);
@@ -471,16 +477,26 @@ void Scene::draw(const std::string& name,const Matrix& model,float glow,Playback
         for(auto& entry:asset.batches) renderer->update(entry.second.mesh,entry.second.vertices);
         asset.previous=playback;
     }
-    for(auto& entry:asset.batches){
+    // Draw masked leaves after the vine bed, keeping the bed visible
+    // through partial coverage at the edges of each leaf.
+    for(int pass=0;pass<2;++pass) for(auto& entry:asset.batches){
         auto& tex=entry.first.first;
+        bool leaves=tex=="VINE128.TGA";
+        if(leaves!=(pass==1)) continue;
+        if(tex=="CRN03.TGA" && asset.openingTicks && playback.motion!=Motion::Opening) continue;
         // The training FINs embed a star shell around the playfield.
         // Its camera-facing hemisphere is closer than every playable mesh.
         bool sky=tex=="STARFIELD.TGA" || tex=="CYGNUSLOOP.TGA";
-        int mode=sky?4:tex.find("LAVA")!=tex.npos?2:tex.find("WATER")!=tex.npos?1:
+        int mode=leaves?5:sky?4:tex.find("LAVA")!=tex.npos?2:tex.find("WATER")!=tex.npos?1:
             (tex=="CLOUDS2.TGA" || tex=="WINDOW.TGA")?3:0;
         if(mode) renderer->surface(mode);
         auto& b=entry.second;
-        renderer->draw(b.mesh,b.base,b.light,model,hover>=0 && b.action==hover?1.f:glow);
+        auto base=b.base;
+        if(tex=="CHEV00.TGA"){
+            auto it=textures.find("CHEV0"+std::to_string(1+(frame/6)%4)+".TGA");
+            if(it!=textures.end()) base=it->second;
+        }
+        renderer->draw(b.mesh,base,b.light,model,hover>=0 && b.action==hover?1.f:glow);
         if(mode) renderer->surface(0);
     }
 }

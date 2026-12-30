@@ -15,7 +15,7 @@ Effects::Effects(Bytes b){
     }
 }
 void Effects::update(const Mission& m,const Toolbox& box,const std::vector<Instance>& items,const Scene& scene){
-    triangles.clear();
+    triangles.clear();coronas.clear();
     air.lights.fill(0);
     int n=0;
     float t=air.time=m.data().ticks/60.f;
@@ -44,8 +44,8 @@ void Effects::update(const Mission& m,const Toolbox& box,const std::vector<Insta
         light(r[2],r[3],z,.95f);
         disc(r[2],r[3],z,32,0xff5623,1,true);
     }
-    if(box.selected>=0 && m.state()==Phase::Planning)
-        for(auto& p:box.targets()) disc(p.x,p.y,p.z+5,55,0x49ffbe,.62f+.2f*std::sin(t*4));
+    if(box.selected>=0 && box.hint==1 && m.state()==Phase::Planning)
+        disc(box.cell.x,box.cell.y,box.cell.z+5,35,0x49ffbe,.22f);
     for(unsigned i=0;i<items.size();++i){
         const auto& o=items[i];
         if(!o.visible) continue;
@@ -53,7 +53,7 @@ void Effects::update(const Mission& m,const Toolbox& box,const std::vector<Insta
             auto model=scene.model(o.kind);
             if(!model) continue;
             for(auto& [mat,b]:model->batches){
-                bool hot=mat.first.find("LAVA")==0;
+                bool hot=mat.first=="LAVALAKE.TGA";
                 if(!hot && mat.first!="WATERBOTTOM.TGA") continue;
                 for(size_t j=0;j+2<b.vertices.size() && j<96;j+=3){
                     auto& v=b.vertices[j];
@@ -68,19 +68,41 @@ void Effects::update(const Mission& m,const Toolbox& box,const std::vector<Insta
             continue;
         }
         bool agent=o.kind[0]=='T';
-        if(shadows && (agent || o.kind[0]=='U')){
+        if(shadows && (agent || o.kind[0]=='U') && m.displayed(i).playback.motion!=Motion::Fall){
             float floor=o.z-260;
             for(auto& p:box.platforms())
                 if(p.contains(o.x,o.y) && p.z<=o.z+4) floor=std::max(floor,p.z);
             if(floor==o.z-260) floor=o.z;
-            disc(o.x+9,o.y+7,floor+3,agent?72:58,0x080819,.82f);
+            disc(o.x+3,o.y+2,floor+1,agent?36:31,0x080819,agent?.57f:.34f);
         }
-        if(particles && m.data().actors[i].active && !agent){
-            light(o.x,o.y,o.z+40,.16f);
-            for(int j=0;j<6;++j){
-                float f=std::fmod(t*1.6f+j*.17f,1.f);
-                disc(o.x+f*50*std::sin(j*5.f),o.y+f*40*std::cos(j*5.f),o.z+35+180*f*(1-f),9,0xffdd67,1-f,true);
-            }
+        auto& actor=m.data().actors[i];
+        if(particles && actor.active && !agent && (actor.goal || o.kind=="OG0019B")){
+            float pulse=std::max(0.f,1-actor.age/45.f);
+            light(o.x,o.y,o.z+40,.045f+.11f*pulse);
+        }
+    }
+}
+void Effects::tvLamp(const Matrix& view,const Matrix& model,const Model& tv){
+    if(!particles || !blue) return;
+    for(auto& [material,batch]:tv.batches){
+        if(material.first!="TVLIGHT.TGA" || batch.vertices.empty()) continue;
+        // The FIN lamp mesh supplies the anchor. Face the CRN02 sprite
+        // towards the current camera even when the robot turns.
+        float center[3]{},right[3]{},up[3]{};
+        for(int i=0;i<3;++i){
+            for(auto& p:batch.vertices)
+                center[i]+=model[i]*p.x+model[i+4]*p.y+model[i+8]*p.z;
+            center[i]=center[i]/batch.vertices.size()+model[i+12];
+            right[i]=view[4*i];up[i]=view[4*i+1];
+        }
+        float size=37.f+1.6f*std::sin(air.time*5);
+        float a=size/std::max(.001f,std::hypot(right[0],right[1],right[2]));
+        float b=size/std::max(.001f,std::hypot(up[0],up[1],up[2]));
+        for(int k:{0,1,3,3,2,0}){
+            float u=k&1,v=k>>1,p[3]{};
+            for(int i=0;i<3;++i)
+                p[i]=center[i]+right[i]*a*(2*u-1)+up[i]*b*(2*v-1)-view[4*i+3]*10;
+            coronas.push_back({p[0],p[1],p[2],0,0,1,u,v,0,0,.8f,1,1,.72f});
         }
     }
 }

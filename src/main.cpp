@@ -260,6 +260,10 @@ int main(int argc,char** argv) try {
         if(hud) menu.layout=&hud->layout;
         std::string lastTitle,lastMusic;
         engine::Effects fx(resources.get("Etc.pac",levelName));
+        if(host && scene.model("T0001")){
+            auto light=resources.get("Map.pac","CRN02.TGA");
+            if(light) fx.blue=host->texture(hal::decodeTga(light));
+        }
         auto menuStart=Clock::now();
         unsigned showcaseTick=0;
         auto drawScene=[&](){
@@ -276,6 +280,7 @@ int main(int argc,char** argv) try {
                 view=hq.view();
                 scene.hover=panel.screen==Screen::Headquarters && !menu.open?panel.selected:-1;
             }
+            scene.frame=world.ticks;
             host->begin(view);
             for(unsigned i=0;i<world.count;++i){
                 const auto obj=mission->displayed(i);
@@ -298,9 +303,14 @@ int main(int argc,char** argv) try {
                     auto p=director.stage,d=director.facing;
                     transform=engine::pose(p.x,p.y,p.z,std::atan2(d.x,-d.y));
                 }
-                if(obj.visible) scene.draw(obj.kind,transform,selected || (scene.hover==0 && obj.kind=="T0011") || (scene.hover==1 && obj.kind=="T0001")?1.f:world.actors[i].active && !world.actors[i].goal?.25f:0,playback);
+                if(obj.visible) scene.draw(obj.kind,transform,selected?.12f: (scene.hover==0 && obj.kind=="T0011") || (scene.hover==1 && obj.kind=="T0001")?1.f:world.actors[i].active && !world.actors[i].goal?.06f:0,playback);
+                if(obj.visible && enhanced && obj.kind=="T0001" && levels[current]!="MM.PUZ")
+                    fx.tvLamp(view,transform,*scene.model(obj.kind));
             }
-            if(enhanced) host->effects(fx.triangles);
+            if(enhanced){
+                host->effects(fx.triangles);
+                if(!fx.coronas.empty()) host->sprites(fx.blue,fx.coronas);
+            }
             host->scaleOverlay(false);
             if(panel.screen==Screen::Game && !menu.open) hud->marker(toolbox,view,mission->state()==engine::Phase::Planning);
             if(debug || !toolbox.route.empty()) hud->wires(*mission,toolbox,objects,view);

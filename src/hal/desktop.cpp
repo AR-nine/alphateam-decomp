@@ -71,7 +71,7 @@ void main(){
     if(surface==4) gl_Position.z=gl_Position.w;
     vec3 n=normalize(mat3(transpose(inverse(model)))*normal);
     float diffuse=max(dot(n,normalize(vec3(-0.4,-0.5,0.85))),0.0);
-    shade=vec4(tint.rgb*(0.72+0.64*diffuse),tint.a);
+    shade=vec4(tint.rgb*(0.68+0.46*diffuse),tint.a);
     uv=texCoord;
     lm=lmCoord;
 })";
@@ -93,6 +93,7 @@ void main(){
     vec4 s=texture(albedo,st)*shade;
     if(hud!=0){color=s;return;}
     if(s.a<0.1) discard;
+    if(surface==5) s.a*=0.80;
     vec3 lit=s.rgb*(0.54+0.53*texture(lightmap,lm).rgb);
     for(int i=0;i<8;++i){
         vec3 d=pos-lights[i].xyz;
@@ -450,8 +451,9 @@ public:
     }
     void surface(int type) override {
         proc<void,int,int>("glUniform1i")(gl->material,type);
-        glDepthMask(type==3 || type==4?GL_FALSE:GL_TRUE);
+        glDepthMask(type==3 || type==4 || type==5?GL_FALSE:GL_TRUE);
     }
+    void sprites(unsigned texture,const std::vector<Vertex>& vertices) override {stream(texture,vertices,true);}
     void effects(const std::vector<Vertex>& vertices) override {stream(0,vertices,true);}
     void overlay(unsigned texture,const std::vector<Vertex>& vertices) override {
         if(!scaling || options.v[Scale]==100 || (vertices.size()==6 && vertices.front().x==-1 && std::abs(vertices.front().y)==1)){
