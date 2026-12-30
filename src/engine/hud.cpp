@@ -108,6 +108,17 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
         centered({120,9,470,38},23,0xffffb2,title);
     }
     if(debug) text(12,127,15,white,level);
+    auto goal=localized(Catalog::id(level),"goal");
+    if(!goal.empty() && !debug){
+        if(objective){
+            quad(panels,178,8,796,92,ink,0,0,0,0,.88f);
+            centered({189,10,774,25},18,gold,title+"   [F1]");
+            paragraph(199,38,754,57,19,white,goal);
+        }else if(plan){
+            quad(panels,15,12,139,31,ink,0,0,0,0,.78f);
+            centered({15,12,139,31},16,gold,ru?cp1251("F1  Задание"):"F1  Objective");
+        }
+    }
     if(m.data().training){
         const char* en[]={"","Space: follow all four floor arrows","L: power switch, then lift","L: motor, then laser","L: winch, pulley, then seesaw"};
         const char* rus[]={"",u8"Пробел: пройди четыре стрелки",u8"L: выключатель, затем подъёмник",u8"L: мотор, затем лазер",u8"L: лебёдка, блок, затем качели"};
@@ -120,8 +131,8 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
             if(id==1 || m.lessonReady()) tip=ru?cp1251("START   Запустить"):"START   Run";
             else if(tip.size()>1) tip[0]='Y';
         }
-        quad(panels,18,65,530,39,ink);
-        text(32,91,16,gold,tip);
+        quad(panels,18,objective?106:65,530,39,ink);
+        text(32,objective?132:91,16,gold,tip);
     }
     auto& tools=m.inventory();
     planning=plan;
@@ -129,6 +140,29 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
     rack=plan && !tools.empty() && (expanded || (box.selected>=0 && !objects[tools[box.selected]].visible));
     describing=plan && box.selected>=0;
     console(plan,true);
+    if(plan && !rack){
+        std::string tip;
+        if(box.linkMode || !box.route.empty()){
+            if(box.route.empty()) tip=ru?cp1251("Выбери устройство, от которого пойдёт соединение"):"Choose the source device";
+            else{
+                auto port=m.data().actors[box.route.front()].outputs;
+                tip=catalog.message(port&Actor::Rope?"Choose next rope unit":
+                    port&Actor::Belt?"Choose second belt unit":"Choose second electrical unit",ru);
+            }
+        }else if(box.hint==2) tip=ru?cp1251("Здесь нельзя установить устройство"):"Cannot place a device here";
+        else if(box.pointed>=0){
+            auto& kind=objects[box.pointed].kind;
+            tip=catalog.message(kind+" desc",ru,catalog.unit(kind,ru));
+        }else if(hot>=0 && hot<=7){
+            const char* en[]={"Run","Previous view","Next view","Auto camera","Menu","Drag to zoom","Drag to rotate","Toolbox"};
+            const char* rus[]={"Пуск","Предыдущий ракурс","Следующий ракурс","Автокамера","Меню","Потяни для приближения","Потяни для поворота","Устройства"};
+            tip=ru?cp1251(rus[hot]):en[hot];
+        }
+        if(!tip.empty()){
+            quad(panels,240,519,672,78,ink,0,0,0,0,.87f);
+            paragraph(255,528,642,61,18,white,tip);
+        }
+    }
     if(rack){
         for(int j=box.first();j<std::min(int(tools.size()),box.first()+Toolbox::perPage);++j){
             auto r=slot(j-box.first());
@@ -140,7 +174,7 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
             text(r.x+r.w-23,r.y+25,17,0xffffb2,std::to_string(count));
             centered({r.x,r.y+70,r.w,23},16,white,catalog.unit(item.kind,ru));
             if(j==box.hover){
-                auto body=catalog.get(item.kind+" desc",ru,catalog.unit(item.kind,ru));
+                auto body=catalog.message(item.kind+" desc",ru,catalog.unit(item.kind,ru));
                 quad(panels,260,515,632,84,0x003643,0,0,0,0,.89f);
                 paragraph(275,521,602,71,18,0x83dbff,body);
             }
@@ -197,7 +231,7 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
         if(r.w) picture("LONGVIEW.TGA",r.x,r.y,r.w,r.h);
     }else if(describing){
         auto& kind=objects[tools[box.selected]].kind;
-        auto body=catalog.get(kind+" desc",ru,catalog.unit(kind,ru));
+        auto body=catalog.message(kind+" desc",ru,catalog.unit(kind,ru));
         paragraph(263,629,626,67,19,0x54c5ff,body);
     }
     flush();
@@ -319,6 +353,15 @@ void Hud::cue(hal::IAudio& audio,const std::string& key){
         if(sound) audio.play(sound);
     }
 }
+void Hud::caption(const std::string& level){
+    auto line=localized(Catalog::id(level),"adventure load");
+    if(line.empty()) return;
+    panels.clear();letters.clear();
+    quad(panels,132,568,888,122,ink,0,0,0,0,.85f);
+    chrome();
+    paragraph(154,581,844,98,22,white,line);
+    flush();
+}
 void Hud::credits(unsigned page){
     panels.clear();letters.clear();
     std::string prefix="Page"+std::to_string(page);
@@ -394,7 +437,7 @@ void Hud::flush(){
     extended.clear();
 }
 std::string Hud::localized(std::string key,const std::string& field){
-    return catalog.get(key+" "+field,profile && profile->russian);
+    return catalog.message(key+" "+field,profile && profile->russian);
 }
 void Hud::picture(std::string key,float x,float y,float w,float h){
     auto& texture=art[key];

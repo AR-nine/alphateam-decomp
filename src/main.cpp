@@ -276,11 +276,19 @@ int main(int argc,char** argv) try {
         unsigned reelTick=0;
         auto menuStart=Clock::now(),idleSince=menuStart;
         auto storyNext=Clock::time_point::max();
+        auto goalUntil=Clock::time_point::min();
+        bool pinned=false;
+        auto objectiveVoice=resources.get("Locale_en.pac",(engine::Catalog::id(levelName)+"_EN.DDS").c_str());
+        auto explain=[&](){
+            goalUntil=Clock::now()+std::chrono::seconds(12);
+            if(objectiveVoice) host->narration(objectiveVoice);
+        };
         unsigned showcaseTick=0;
         auto drawScene=[&](){
             auto status="LEGO Alpha Team - "+engine::Catalog::utf8(hud->catalog.mission(levelName,profile.russian));
             if(status!=lastTitle){host->title(status.c_str());lastTitle=status;}
             hud->debug=debug;
+            hud->objective=pinned || (mission->state()==engine::Phase::Planning && Clock::now()<goalUntil);
             hud->smart=director.automatic;
             auto view=director.active?director.shot:orbit.view();
             fx.shadows=profile.options.v[hal::Shadows];
@@ -435,6 +443,10 @@ int main(int argc,char** argv) try {
                     }
                     drawScene();
                     if(credits) hud->credits(1+reelTick/300);
+                    else if(speech && clips[index].name.find("LOAD_")!=std::string::npos){
+                        host->scaleOverlay(true);
+                        hud->caption(levelName);
+                    }
                     if(reel) host->capture((levels[current]+"-scene"+std::to_string(index)+".bmp").c_str());
                     host->present();
                     if(reel) break;
@@ -462,6 +474,7 @@ int main(int argc,char** argv) try {
                 spoken=true;
                 if(!playScene(sequence.intro)) return 0;
                 if(!sequence.intro.empty()) director.intro=180;
+                explain();
             }
             hal::Input frameInput{};
             if(host){
@@ -499,6 +512,17 @@ int main(int argc,char** argv) try {
                 }
                 if(menu.open || panel.screen!=Screen::Game || input.usingPad) cameraDrag={};
                 if(!automatic && !tour && !menu.open && panel.screen==Screen::Game){
+                    auto helpBox=hud->objective?engine::Rect{178,8,796,92}:engine::Rect{15,12,139,31};
+                    if(input.click && !debug && (hud->objective || mission->state()==engine::Phase::Planning) &&
+                       helpBox.has((1+input.x)*576,(1-input.y)*360) &&
+                       !hud->catalog.message(engine::Catalog::id(levelName)+" goal",profile.russian).empty()){
+                        input.click=false;input.help=true;
+                    }
+                    if(input.help){
+                        pinned=!hud->objective;
+                        if(pinned) explain();
+                        else {goalUntil=Clock::time_point::min();host->narration({});}
+                    }
                     bool follow=director.automatic && mission->state()==engine::Phase::Running;
                     if(!input.usingPad && input.remove && input.rightClick) input.remove=false;
                     if(input.centerView && (follow || input.y<=1-600.f/360)) input.centerView=false;
@@ -743,7 +767,8 @@ int main(int argc,char** argv) try {
                     if(input.reset) mission->reset();
                     if(world.training && !input.usingPad && input.click && mission->state()==engine::Phase::Planning){
                         float x=(input.x+1)*576,y=(1-input.y)*360;
-                        if(x>=18 && x<548 && y>=65 && y<104){
+                        float top=hud->objective?106.f:65.f;
+                        if(x>=18 && x<548 && y>=top && y<top+39){
                             input.click=false;
                             input.activate=mission->lessonReady();
                         }
@@ -762,6 +787,10 @@ int main(int argc,char** argv) try {
                         if(mission->state()==engine::Phase::Planning) mission->run();
                         else mission->reset();
                     }
+                }
+                if(mission->state()==engine::Phase::Running && !pinned && goalUntil!=Clock::time_point::min()){
+                    goalUntil=Clock::time_point::min();
+                    host->narration({});
                 }
                 frameInput=input;
                 auto previewInput=input;
@@ -830,6 +859,11 @@ int main(int argc,char** argv) try {
                     host->capture((std::string(levelName)+(padPreview?"-pad.bmp":".bmp")).c_str());
                     if(fraction<=.05f) return 3;
                     if(!padPreview){
+                        pinned=true;
+                        std::printf("objective %s audio=%d\n",levelName,int(objectiveVoice && host->narration(objectiveVoice)));
+                        drawScene();
+                        host->capture((std::string(levelName)+"-objective.bmp").c_str());
+                        pinned=false;
                         for(unsigned j=0;j<mission->inventory().size();++j){
                             toolbox.selected=int(j);
                             auto p=toolbox.anchor(v);
@@ -924,6 +958,7 @@ int main(int argc,char** argv) try {
             std::this_thread::sleep_until(start+std::chrono::nanoseconds(world.ticks*1000000000LL/60));
         }
         if(page){
+            if(host) host->narration({});
             current=(current+page+total)%total;
             if(!tour && !audit && levels[current]=="MM.PUZ") panel.show(Screen::Headquarters);
             continue;

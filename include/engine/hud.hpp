@@ -28,7 +28,8 @@ public:
     Catalog catalog;
     void centered(Rect,float,unsigned,const std::string&);
     void cue(hal::IAudio&,const std::string&);
-    bool debug=false;
+    bool debug=false,objective=false;
+    void caption(const std::string&);
     int hot=-1,pressed=-1;
     float cursorX=0,cursorY=0;
     bool smart=true,pad=false,describing=false,rack=false,expanded=false,planning=true;

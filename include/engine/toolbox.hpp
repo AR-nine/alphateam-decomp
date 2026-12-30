@@ -10,7 +10,7 @@ class Toolbox {
     bool locate(float,float,const Matrix&,Point&) const;
 public:
     Point cell{};
-    int hint=0,hover=-1;
+    int hint=0,hover=-1,pointed=-1;
     float angle=0;
     void preview(const hal::Input&,const Matrix&);
 public:

@@ -32,6 +32,8 @@ int main(int argc,char** argv){
             REQUIRE(!title.empty() && title.find(".PUZ")==title.npos);
             if(Profile::campaign(name)){
                 auto key=Catalog::id(name);
+                REQUIRE(!c.message(key+" goal",ru).empty());
+                REQUIRE(resources.get("Locale_en.pac",(key+"_EN.DDS").c_str()).size>18);
                 REQUIRE(title.find(key)==title.npos && title==c.get(key+" NAME",ru));
                 REQUIRE(std::find(layout.cards.begin(),layout.cards.end(),key)!=layout.cards.end());
                 titles.insert(title);
@@ -40,6 +42,11 @@ int main(int argc,char** argv){
         REQUIRE(titles.size()==51);
         for(int j=1;j<=6;++j) REQUIRE(!c.get("T001"+std::to_string(j)+" NAME",ru).empty());
         REQUIRE(!c.get("U0179 NAME",ru).empty());
+        REQUIRE(!c.message("U0179 desc",ru).empty());
+        for(int j=1;j<=4;++j){
+            REQUIRE(!c.message("M00"+std::to_string(j)+"0 goal",ru).empty());
+            REQUIRE(!c.message("M"+std::to_string(j)+"010 adventure load",ru).empty());
+        }
     }
     REQUIRE(layout.home(576,210)==0 && layout.home(576,403)==3);
     REQUIRE(layout.box("GoStop").has(950,650));

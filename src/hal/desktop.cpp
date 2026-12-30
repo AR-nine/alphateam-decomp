@@ -320,6 +320,7 @@ public:
                 auto key=event.key.keysym.sym;
                 if(key>=SDLK_1 && key<=SDLK_9) result.slot=key-SDLK_0;
                 if(key==SDLK_TAB) result.cycle=event.key.keysym.mod & KMOD_SHIFT?-1:1;
+                if(key==SDLK_F1) result.help=true;
                 if(key==SDLK_F3) result.debug=true;
                 if(key==SDLK_l) result.link=true;
                 if(key==SDLK_p) result.reverse=true;

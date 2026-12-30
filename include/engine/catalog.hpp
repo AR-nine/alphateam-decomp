@@ -55,6 +55,11 @@ public:
         auto it=values.find(upper(key));
         return it==values.end()?backup:it->second;
     }
+    // Some discs install only one language under the _en suffix.
+    std::string message(const std::string& key,bool russian,std::string backup={}) const {
+        auto value=get(key,russian);
+        return value.empty()?get(key,!russian,backup):value;
+    }
     static std::string id(std::string file){return upper(file.substr(0,file.find_first_of("._")));}
     std::string episode(int n,bool russian) const {
         return get("Compound "+std::to_string(n)+" name",russian,russian?cp1251("Обучение"):"Training");

@@ -185,3 +185,5 @@ The disc contains one identified standalone movie, `lmiintro.avi`. Enter mission
 In planning, click a curved cyan arrow once to cycle to the previous or next authored viewpoint. Holding it keeps the button depressed. Drag the central controls to adjust zoom and orbit. A blocked camera path cuts directly to the destination.
 
 For a short playback check, run `alpha.exe --reel-test <data-directory> M1010.PUZ` in a build directory. This samples the sequence and checks audio startup. It does not verify synchronization throughout. FIN texture cycles follow NiFlipTextures. Lighting, camera transitions and effect timing are reconstructions.
+
+During planning the objective appears with its recorded voice. Click the objective or press F1 to hide it. Press F1 again to replay it. Hover over a gadget or camera button for help. Missing descriptions use the language available on the disc.

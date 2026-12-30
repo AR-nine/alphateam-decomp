@@ -28,7 +28,7 @@ bool Toolbox::locate(float x,float y,const Matrix& v,Point& best) const {
     return found;
 }
 void Toolbox::preview(const hal::Input& in,const Matrix& v){
-    hint=0;hover=-1;angle=0;
+    hint=0;pointed=hover=-1;angle=0;
     if(mission.state()!=Phase::Planning || std::abs(in.x)>1 || std::abs(in.y)>1) return;
     if(in.y<=-.8f){hover=first()+int((in.x+1)*4.5f);return;}
     if(in.y<-.70555f || in.y>.86667f) return;
@@ -46,7 +46,7 @@ void Toolbox::preview(const hal::Input& in,const Matrix& v){
         if(!p.valid) continue;
         float dx=(p.x-in.x),dy=p.y-in.y;
         float d=std::hypot(dx*1.6f,dy);
-        if(d<nearest){cell={o.x,o.y,o.z};hint=3;angle=o.angle*o.az;nearest=d;}
+        if(d<nearest){pointed=int(i);cell={o.x,o.y,o.z};hint=3;angle=o.angle*o.az;nearest=d;}
     }
     if(!hint && locate(in.x,in.y,v,cell)) hint=4;
 }
