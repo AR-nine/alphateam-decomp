@@ -50,6 +50,7 @@ public:
     bool connect(const std::vector<unsigned>& path);
     bool negative(unsigned i) const {return i<world.count && world.actors[i].negative;}
     bool store(unsigned i);
+    bool canPlace(unsigned,float,float,float) const;
     bool place(unsigned i,float x,float y,float z);
     bool consume(Cue);
     void select(unsigned);

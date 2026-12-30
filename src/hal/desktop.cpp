@@ -212,7 +212,7 @@ public:
 #endif
         std::printf("SDL video ready\n");
         SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24);
-        window=SDL_CreateWindow((std::string("Alpha | ")+levelName+" | PUZ viewer").c_str(),0x2fff0000,0x2fff0000,1152,720,6);
+        window=SDL_CreateWindow((std::string("Alpha | ")+levelName+" | PUZ viewer").c_str(),0x2fff0000,0x2fff0000,1152,720,6|SDL_WINDOW_RESIZABLE);
         if(!window || !(context=SDL_GL_CreateContext(window))) throw std::runtime_error(SDL_GetError());
         std::printf("OpenGL %s\n",proc<const char*,U>("glGetString")(0x1F02));
         gl=std::make_unique<GL>();
@@ -326,6 +326,9 @@ public:
         result.dx=(k[SDL_SCANCODE_LEFT]||k[SDL_SCANCODE_A])-(k[SDL_SCANCODE_RIGHT]||k[SDL_SCANCODE_D]);
         result.dy=(k[SDL_SCANCODE_DOWN]||k[SDL_SCANCODE_S])-(k[SDL_SCANCODE_UP]||k[SDL_SCANCODE_W]);
         result.held=(k[SDL_SCANCODE_E]||k[SDL_SCANCODE_PERIOD])-(k[SDL_SCANCODE_Q]||k[SDL_SCANCODE_COMMA]);
+        result.x*=std::max(1.f,w/(1.6f*h));result.y*=std::max(1.f,h*1.6f/w);
+        result.panX*=std::max(1.f,w/(1.6f*h));result.panY*=std::max(1.f,h*1.6f/w);
+        if(std::abs(result.x)>1 || std::abs(result.y)>1) result.click=result.remove=result.rotate=false;
         return result;
     }
     bool music(Bytes b,bool repeat) override {
@@ -404,6 +407,10 @@ public:
         glEnable(GL_DEPTH_TEST);
     }
     void begin(const Matrix& view) override {
+        int w,h;
+        SDL_GL_GetDrawableSize(window,&w,&h);
+        int vw=std::min(w,h*8/5),vh=std::min(h,w*5/8);
+        glViewport((w-vw)/2,(h-vh)/2,vw,vh);
         glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         gl->matrix(gl->camera,1,GL_FALSE,view.data());
     }

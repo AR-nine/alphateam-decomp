@@ -16,6 +16,12 @@ class Hud {
     std::vector<Vertex> panels,letters;
     void text(float,float,float,unsigned,const std::string&);
 public:
+    int hot=-1;
+    static int hit(float x,float y){
+        float u=(x+1)*576-166,v=(1-y)*360;
+        return u>=0 && u<800 && int(u)%160<154 && v>=6 && v<42?int(u)/160:-1;
+    }
+    void marker(const Toolbox&,const Matrix&);
     const Profile* profile=nullptr;
     Hud(Resources,hal::IRenderer&);
     void panel(const Panel&,const std::string&,bool,bool,const std::vector<Instance>&);

@@ -82,7 +82,14 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
     quad(panels,0,0,1152,48,ink,0,0,0,0,.96f);
     quad(panels,0,46,1152,2,accent);
     text(20,32,19,white,level);
-    text(455,30,13,muted,ru?cp1251(u8"ESC   МЕНЮ     M   МУЗЫКА"):"ESC   MENU     M   MUSIC");
+    const char* enButtons[]={plan?"START  Space":"STOP  Space","RESET  R","NEXT AGENT","CAMERA  F","MENU  Esc"};
+    const char* ruButtons[]={plan?"ПУСК  Space":"СТОП  Space","СБРОС  R","СЛЕД. АГЕНТ","КАМЕРА  F","МЕНЮ  Esc"};
+    for(int i=0;i<5;++i){
+        float x=166+160*i;
+        bool disabled=i==2 && plan;
+        quad(panels,x,6,154,36,disabled?0x152b3e:hot==i?gold:i?0x26506a:cyan);
+        text(x+14,30,15,disabled?muted:hot==i || !i?ink:white,ru?cp1251(ruButtons[i]):enButtons[i]);
+    }
     quad(panels,980,10,156,27,accent);
     text(1001,30,15,ink,ru?cp1251(localizedStates[unsigned(phase)]):states[unsigned(phase)]);
     if(m.data().training){
@@ -102,22 +109,86 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
     if(tools.size()>Toolbox::perPage && plan) text(145,636,12,gold,ru?cp1251(u8"ДАЛЬШЕ"):"NEXT");
     if(box.invalid) text(214,637,13,red,ru?cp1251(u8"ВЫБЕРИТЕ ДРУГУЮ ПОЗИЦИЮ ИЛИ РАЗЪЕМ"):"INVALID TARGET   /   TRY ANOTHER POSITION OR PORT");
     else if(!box.route.empty()) text(214,637,13,gold,ru?cp1251(u8"L   ДОБАВИТЬ БЛОК ИЛИ КОНЕЦ      C   ОТМЕНА"):"L   ADD PULLEY OR ENDPOINT      C   CANCEL");
-    else if(plan) text(210,637,12,white,ru?cp1251(u8"TAB  ВЫБОР    E  СТАВИТЬ    Q  ПОВОРОТ    P  СМЕНА    L  СВЯЗЬ    DEL  УБРАТЬ"):"TAB  SELECT    E  PLACE    Q  TURN    P  FLIP    L  LINK    DEL  STORE    C  CANCEL");
-    else text(214,637,13,muted,ru?cp1251(u8"ПЛАН ЗАКРЕПЛЕН"):"PLAN LOCKED");
-    text(954,637,13,gold,ru?cp1251(plan?u8"ПРОБЕЛ   СТАРТ":u8"R   СБРОС"):(plan?"SPACE   START":"R   RESET"));
+    else if(plan) text(210,637,13,white,ru?cp1251("TAB  ВЫБОР    G  СТАВИТЬ    T  ПОВОРОТ    ПКМ  УБРАТЬ"):"TAB  SELECT    G  PLACE    T  TURN    RMB  STORE");
+    if(plan){
+        for(int i=0;i<3;++i){
+            float x=808+112*i;
+            quad(panels,x,617,108,28,box.linkMode && !i?gold:0x26506a);
+            text(x+9,637,13,box.linkMode && !i?ink:white,ru?cp1251(i==0?"L  СВЯЗЬ":i==1?"P  СМЕНА":"C  ОТМЕНА"):(i==0?"L  LINK":i==1?"P  FLIP":"C  CANCEL"));
+        }
+    } else text(214,637,13,muted,ru?cp1251("TAB   СЛЕДУЮЩИЙ АГЕНТ"):"TAB   NEXT AGENT");
     for(int i=box.first();i<std::min(int(tools.size()),box.first()+Toolbox::perPage);++i){
         auto& item=objects[tools[i]];
         float x=128*(i-box.first())+5;
         bool chosen=i==box.selected;
         quad(panels,x,648,118,65,chosen?gold:0x203b52);
         quad(panels,x,648,118,3,chosen?white:item.visible?cyan:muted);
-        text(x+8,676,13,chosen?ink:white,label(item.kind,ru));
-        if(m.negative(tools[i])) text(x+94,700,12,chosen?ink:gold,"-");
-        text(x+8,701,11,chosen?ink:muted,std::to_string(i+1)+"   "+(ru?cp1251(item.visible?u8"ПОЛЕ":u8"ЗАПАС"):(item.visible?"FIELD":"STORED")));
+        int count=0;
+        for(auto id:tools) if(!objects[id].visible && objects[id].kind==item.kind) ++count;
+        auto color=chosen?ink:white;
+        text(x+7,673,13,color,label(item.kind,ru));
+        text(x+7,702,15,color,std::to_string(i-box.first()+1));
+        text(x+78,702,14,color,"x"+std::to_string(count));
+        auto k=label(item.kind,false);
+        bool jump=k=="JUMP" || k=="SPRING" || k=="LIFT" || k=="LAUNCH" || k=="EJECT" || k=="CATAPULT";
+        bool beam=k=="LASER" || k=="CANNON";
+        bool mirror=k.find("MIRROR")!=k.npos;
+        // Draw each symbol using the same virtual pixels as the hit zones.
+        unsigned tint=chosen?ink:cyan;
+        for(int j=-10;j<=10;++j){
+            float u=x+48,v=695;
+            if(mirror) quad(panels,u+j,v-j,3,3,tint);
+            else if(beam) quad(panels,u+j,v,3,3,chosen?ink:red);
+            else if(k=="PULLEY" || k=="MOTOR" || k=="WINCH"){
+                for(int sign:{-1,1}) quad(panels,u+j,v+sign*std::sqrt(float(100-j*j)),3,3,tint);
+            } else {
+                quad(panels,u+(jump?0:j),v+(jump?j:0),3,3,tint);
+                if(j>2) for(int sign:{-1,1})
+                    quad(panels,u+(jump?sign*(10-j):j),v+(jump?-j:sign*(10-j)),3,3,tint);
+            }
+        }
+        if(m.negative(tools[i])) text(x+102,700,12,color,"-");
+        if(i==box.hover){
+            auto tip=[&](const char* a,const char* b){return ru?cp1251(a):std::string(b);};
+            auto desc=jump?tip("Подбрасывает агента","Launch an agent"):
+                beam?tip("Стреляет по направлению установки","Fire along the selected axis"):
+                mirror?tip("Перенаправляет луч","Redirect a beam"):
+                k=="ARROW"?tip("Меняет направление агента","Redirect an agent"):
+                k=="PULLEY" || k=="WINCH"?tip("Передаёт усилие троса","Transmit rope tension"):
+                k=="MOTOR" || k=="POWER" || k=="DYNAMO"?tip("Питает механизм","Power a device"):
+                k=="BOMB"?tip("Разрушает преграды","Destroy obstacles"):
+                tip("Выберите и укажите место на поле","Select and place on the board");
+            float left=std::min(x,642.f);
+            quad(panels,left,557,504,48,ink);
+            text(left+12,587,16,white,label(item.kind,ru)+"   /   "+desc);
+        }
     }
     if(tools.empty()) text(16,690,15,muted,ru?cp1251(u8"НЕТ ПЕРЕНОСНЫХ ГАДЖЕТОВ"):"NO MOVABLE GADGETS");
     renderer.overlay(0,panels);
     flush();
+}
+void Hud::marker(const Toolbox& box,const Matrix& view){
+    if(!box.hint) return;
+    panels.clear();
+    auto point=[&](float x,float y){
+        auto& p=box.cell;
+        float u=view[0]*(p.x+x)+view[4]*(p.y+y)+view[12];
+        float v=view[1]*(p.x+x)+view[5]*(p.y+y)+view[9]*(p.z+3)+view[13];
+        return std::pair<float,float>{576*(1+u),360*(1-v)};
+    };
+    unsigned colors[]={0,0x57ff98,red,gold,cyan};
+    auto line=[&](float a,float b,float c,float d){
+        auto [x,y]=point(a,b);auto [u,v]=point(c,d);
+        int n=int(std::hypot(x-u,y-v))+1;
+        for(int i=0;i<=n;++i) quad(panels,x+(u-x)*i/n-1,y+(v-y)*i/n-1,3,3,colors[box.hint]);
+    };
+    for(float side:{-32.f,32.f}){line(side,-32,side,32);line(-32,side,32,side);}
+    if(box.hint!=4){
+        float x=-std::sin(box.angle),y=-std::cos(box.angle);
+        line(-16*x,-16*y,23*x,23*y);
+        for(float side:{-11.f,11.f}) line(23*x,23*y,9*x+y*side,9*y-x*side);
+    }
+    renderer.overlay(0,panels);
 }
 void Hud::wires(const Mission& m,const Toolbox& box,const std::vector<Instance>& objects,const Matrix& view){
     panels.clear();

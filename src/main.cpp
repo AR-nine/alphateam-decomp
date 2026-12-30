@@ -258,7 +258,8 @@ int main(int argc,char** argv) try {
                 if(obj.visible) scene.draw(obj.kind,obj.matrix(),selected?1.f:world.actors[i].active?.7f:0,playback);
             }
             if(enhanced) host->effects(fx.triangles);
-            if(debug) hud->wires(*mission,toolbox,objects,view);
+            if(panel.screen==Screen::Game && !menu.open) hud->marker(toolbox,view);
+            if(debug || !toolbox.route.empty()) hud->wires(*mission,toolbox,objects,view);
             if(panel.screen==Screen::Game && !menu.open) hud->draw(levelName,*mission,toolbox,objects);
         };
         auto soundtrack=[&](){
@@ -284,6 +285,19 @@ int main(int argc,char** argv) try {
             if(host){
                 auto input=host->poll();
                 if(input.quit) return automatic || tour?2:0;
+                if(!automatic && !menu.open && panel.screen==Screen::Game){
+                    hud->hot=engine::Hud::hit(input.x,input.y);
+                    if(input.click && hud->hot>=0){
+                        input.click=false;
+                        switch(hud->hot){
+                        case 0:input.activate=true;break;
+                        case 1:input.reset=true;break;
+                        case 2:if(mission->state()==engine::Phase::Running) input.cycle=1;break;
+                        case 3:input.home=true;break;
+                        case 4:input.menu=true;break;
+                        }
+                    }
+                }
                 if(input.debug) debug=!debug;
                 if(input.mute){muted=!muted;persist();}
                 if(!automatic && !tour && !menu.open && panel.screen==Screen::Game &&
@@ -389,6 +403,7 @@ int main(int argc,char** argv) try {
                     }
                 }
                 orbit.step(input,objects,mission->state()==engine::Phase::Running);
+                toolbox.preview(input,orbit.view());
             }
             {
                 const auto before=mission->state();

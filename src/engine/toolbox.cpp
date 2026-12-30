@@ -26,7 +26,7 @@ Toolbox::Toolbox(Mission& m,const std::vector<Instance>& list,const Scene& scene
         }
     }
 }
-bool Toolbox::drop(unsigned id,float x,float y,const Matrix& v){
+bool Toolbox::locate(float x,float y,const Matrix& v,Point& best) const {
     float det=v[0]*v[5]-v[1]*v[4];
     if(std::abs(det)<1e-12f) return false;
     auto ray=[&](float z){
@@ -34,27 +34,59 @@ bool Toolbox::drop(unsigned id,float x,float y,const Matrix& v){
         auto snap=[](float f){return std::round(f/10)*10;};
         return Point{snap((v[5]*u-v[4]*w)/det),snap((v[0]*w-v[1]*u)/det),z};
     };
-    Point best{};
+
     bool found=false;
     for(auto& slot:slots){
         auto p=ray(slot.z);
-        if(std::hypot(p.x-slot.x,p.y-slot.y)<=12) return mission.place(id,slot.x,slot.y,slot.z);
+        if(std::hypot(p.x-slot.x,p.y-slot.y)<=12) {best=slot;return true;}
     }
     for(const auto& floor:floors){
         if(found && floor.z<=best.z) continue;
         auto p=ray(floor.z);
         if(floor.contains(p.x,p.y)){best=p;found=true;}
     }
-    return found && mission.place(id,best.x,best.y,best.z);
+    return found;
 }
-void Toolbox::handle(const hal::Input& in,const Matrix& v){
+void Toolbox::preview(const hal::Input& in,const Matrix& v){
+    hint=0;hover=-1;angle=0;
+    if(mission.state()!=Phase::Planning || std::abs(in.x)>1 || std::abs(in.y)>1) return;
+    if(in.y<=-.8f){hover=first()+int((in.x+1)*4.5f);return;}
+    if(in.y<-.70555f || in.y>.86667f) return;
+    if(selected>=0){
+        auto id=mission.inventory()[selected];
+        angle=objects[id].angle*objects[id].az;
+        if(locate(in.x,in.y,v,cell)) hint=mission.canPlace(id,cell.x,cell.y,cell.z)?1:2;
+        return;
+    }
+    float nearest=.065f;
+    for(unsigned i=0;i<objects.size();++i){
+        auto& o=objects[i];auto& a=mission.data().actors[i];
+        if(!o.visible || !(mission.editable(i) || a.inputs || a.outputs || a.pulley)) continue;
+        float dx=v[0]*o.x+v[4]*o.y+v[12]-in.x;
+        float dy=v[1]*o.x+v[5]*o.y+v[9]*(o.z+4)+v[13]-in.y;
+        float d=std::hypot(dx*1.6f,dy);
+        if(d<nearest){cell={o.x,o.y,o.z};hint=3;angle=o.angle*o.az;nearest=d;}
+    }
+    if(!hint && locate(in.x,in.y,v,cell)) hint=4;
+}
+void Toolbox::handle(const hal::Input& raw,const Matrix& v){
+    auto in=raw;
+    if(in.click && in.y<=-.70555f && in.y>-.8f && in.x>=.4f){
+        float x=(in.x+1)*576;
+        in.click=false;
+        if(x<920){linkMode=!linkMode;route.clear();selected=-1;}
+        else if(x<1032) in.reverse=true;
+        else in.cancel=true;
+    }
+    if(in.click && linkMode && in.y>-.70555f && in.y<.86667f){in.link=true;in.click=false;}
+    if(in.slot || in.cycle || (in.click && in.y<=-.8f)){route.clear();linkMode=false;}
     if(mission.state()!=Phase::Planning || in.reset || in.cancel || in.activate){
-        route.clear();selected=-1;invalid=false;return;
+        route.clear();selected=-1;invalid=false;linkMode=false;return;
     }
     auto& items=mission.inventory();
     int n=int(items.size());
     if(in.cycle && n) selected=selected<0?(in.cycle>0?0:n-1):(selected+n+in.cycle)%n;
-    if(in.slot>0 && in.slot<=n) selected=in.slot-1;
+    if(in.slot>0 && first()+in.slot<=n) selected=first()+in.slot-1;
     if(in.cycle || in.slot) invalid=false;
     if(in.reverse && selected>=0) invalid=!mission.reverse(items[selected]);
     if(!in.click && !in.put && !in.remove && !in.rotate && !in.link) return;
@@ -99,7 +131,7 @@ void Toolbox::handle(const hal::Input& in,const Matrix& v){
     if(in.remove){
         if(mission.store(id)) selected=int(std::find(items.begin(),items.end(),id)-items.begin());
     } else if(in.rotate || selected<0) mission.select(id);
-    else if(drop(id,in.x,in.y,v)) selected=-1;
+    else if(locate(in.x,in.y,v,cell) && mission.place(id,cell.x,cell.y,cell.z)) selected=-1;
     else invalid=true;
 }
 }

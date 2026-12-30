@@ -126,13 +126,17 @@ bool Mission::store(unsigned i){
     emit(Cue::Click);
     return true;
 }
-bool Mission::place(unsigned i,float x,float y,float z){
+bool Mission::canPlace(unsigned i,float x,float y,float z) const {
     if(phase!=Phase::Planning || !available(i) || !std::isfinite(x+y+z)) return false;
     for(unsigned j=0;j<world.count;++j){
         const auto& other=layout[j];
         if(i==j || world.actors[j].parent==i || !other.visible || other.kind[0]=='E' || other.kind.rfind("CU",0)==0) continue;
         if(std::abs(other.z-z)<32 && std::hypot(other.x-x,other.y-y)<38) return false;
     }
+    return true;
+}
+bool Mission::place(unsigned i,float x,float y,float z){
+    if(!canPlace(i,x,y,z)) return false;
     auto& item=layout[i];
     for(unsigned j=0;j<world.count;++j) if(world.actors[j].parent==i){
         auto& child=layout[j];
