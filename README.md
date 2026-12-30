@@ -4,7 +4,7 @@
 
 An independent C++17 project exploring the formats and runtime of **LEGO Alpha Team (Windows, 2000)**. The SDL2 and OpenGL 3.3 prototype loads the original textured environment and actor meshes from your own copy of the game.
 
-**Iteration 3** loads all 111 PUZ entries in the tested disc edition. Choose a mission by name or switch in the same window. Agents follow a directional graph derived from the layout, with FIN skeletal animation and signal propagation at 60 Hz. The prototype reached the exit in 11 distinct missions using supplied solution layouts. Gadget physics, multi-agent timing and collision detection are partial. See the [test results and limitations in Russian](ITERATION_3_REPORT.md).
+**Iteration 4** adds a movable gadget inventory, an in-game HUD using the original FNT2 font, and cooperative simulation at 60 Hz. All 111 PUZ files loaded in the tested edition. Across 51 distinct episode missions, 15 reached the exit within 600 ticks using supplied solution layouts. Collision and gadget behavior remain approximate. See the [compatibility report in Russian](ITERATION_4_REPORT.md).
 
 ## Build and test without game files
 
@@ -77,7 +77,22 @@ With extracted_game in the working directory or in an ancestor of the executable
 ./build/windows/alpha.exe --audit
 ```
 
-Use PageUp and PageDown to cycle through the archive. The title bar displays the mission, catalog position and simulation state. Switching discards the current plan. Solution variants follow standard entries. Select an _SOLVED.PUZ directly to play a prepared layout. The tour displays five consecutive scenes. The audit loads the full catalog without a window and runs each scene for 600 ticks. Its exit status checks loading. Inspect the trial lines for completion.
+Use PageUp and PageDown to cycle through the archive. The title bar displays the mission, catalog position and simulation state. Switching discards the current plan. Solution variants follow standard entries. Select an _SOLVED.PUZ directly to play a prepared layout. The tour displays five consecutive scenes. The audit loads the full catalog without a window and runs two 600-tick trials per scene, first from the original layout and then with matching solution gadgets when available. Its exit status checks loading. Inspect the trial lines for completion.
+
+## Toolbox
+
+Each card represents one unlocked U-series actor. FIELD means it is placed, STORED means it is available off the board. Select a card to highlight its object. The panel shows nine cards per page. Use NEXT or cycle with Tab to reach later items.
+
+| Action | Controls |
+| --- | --- |
+| Select | Card, 1–9 for the first nine items, Tab or Shift+Tab |
+| Place or move | Select, then left-click the floor or press E at the cursor |
+| Rotate | Left-click a gadget with no selection, or use Q or the middle button |
+| Store | Right-click a card or object, or press Delete on the selection |
+| Cancel selection | C |
+| Run or return to planning | Space, R to reset |
+
+Placement snaps to a 10-unit grid on horizontal scene triangles near gameplay heights. Occupied positions are rejected. Reset preserves your layout until you switch missions. The HUD displays the filename and phase. Step sounds use a shortened THUD sample. To check local audio metadata and print episode totals, run `python tools/compatibility.py build/windows/alpha.exe ./extracted_game`.
 
 ## Play M1010
 

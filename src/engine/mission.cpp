@@ -121,7 +121,11 @@ void Mission::apply(const World& plan){
             std::string key(reinterpret_cast<const char*>(name.data),name.size);
             if(!name || !hal::equal(world.actors[i].name,key.c_str())) continue;
             Instance replacement(plan.actors[j]);
-            if(replacement.kind==layout[i].kind) objects[i]=layout[i]=replacement;
+            if(replacement.kind==layout[i].kind){
+                objects[i]=layout[i]=replacement;
+                world.actors[i].negative=plan.actors[j].negative;
+                world.actors[i].stored=false;
+            }
         }
     }
 }
@@ -158,7 +162,7 @@ void Mission::build(){
 void Mission::laser(unsigned i){
     emit(Cue::Laser);
     bool hostile=layout[i].kind=="OG0020";
-    int d=direction(layout[i]);
+    int d=direction(layout[i]),vertical=0;
     for(unsigned bounce=0;bounce<world.count;++bounce){
         unsigned hit=world.count;
         float best=1e8f;
@@ -167,10 +171,16 @@ void Mission::laser(unsigned i){
             if(!b.visible) continue;
             if(!objects[j].visible) continue;
             if(!mirror(b.kind) && b.kind!="OG0018B" && b.kind!="U0166" && !breakable(b.kind)) continue;
+            if(vertical){
+                if(b.kind!="U0132" || std::hypot(b.x-layout[i].x,b.y-layout[i].y)>48) continue;
+                float diff=(b.z-layout[i].z)*vertical;
+                if(diff>1 && diff<best){hit=j;best=diff;}
+                continue;
+            }
             float t=along(layout[i],b,d,32);
             if(t>1 && t<best && std::abs(b.z-layout[i].z)<80){hit=j;best=t;}
         }
-        if(hostile){
+        if(hostile && !vertical){
             auto& a=layout[i];
             auto length=std::min(best,5000.f);
             float dx=d==1?-length:d==3?length:0;
@@ -180,7 +190,12 @@ void Mission::laser(unsigned i){
         if(hit==world.count || breakable(layout[hit].kind)) break;
         world.actors[hit].pending=true;
         if(!mirror(layout[hit].kind)) break;
-        d^=direction(layout[hit])%2?3:1;
+        if(layout[hit].kind=="U0132"){
+            if(vertical){
+                d=(direction(layout[hit])+2)%4;
+                vertical=0;
+            } else vertical=world.actors[hit].negative?-1:1;
+        } else d^=direction(layout[hit])%2?3:1;
         i=hit;
     }
 }
@@ -273,7 +288,7 @@ void Mission::advance(Walker& w){
     if(arrow(b.kind)){w.heading=direction(b);emit(Cue::Tile);}
     else if(w.jump) emit(Cue::Jump);
     else if(b.kind=="U0181"){w.heading=direction(b);emit(Cue::Belt);}
-    else if(world.actors[w.node].target || emitter(b.kind)){
+    else if(world.actors[w.node].target || emitter(b.kind) || b.kind=="U0045" || b.kind=="U0175"){
         emit(Cue::Button);w.wait=15;return;
     }
     aim(w,edges[w.node][w.heading]);

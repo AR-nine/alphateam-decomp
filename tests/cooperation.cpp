@@ -58,6 +58,15 @@ int main(){
     warp.run();
     for(int i=0;i<30;++i) warp.tick();
     CHECK(actors[0].x==500 && world.actors[3].active);
+    auto mirrors=load(
+        "U0198;laser;0;100;0;0;0;0;1;S;Tagname;start;\n"
+        "U0132;up;0;0;0;0;0;0;1;S;Orientation;pos;\n"
+        "U0132;out;0;20;288;3.14159;0;0;1;S;Orientation;neg;\n"
+        "OG0018B;sink;0;-100;288;0;0;0;1;S;Activate;door;\n"
+        "OG0051;exit;0;-200;288;0;0;0;1;S;Tagname;door;S;Goal;x;\n");
+    CHECK(world.signal("start"));
+    mirrors.tick();mirrors.tick();mirrors.tick();
+    CHECK(world.solved && world.actors[3].active);
     auto trap=load(
         "T0011;a;0;0;0;0;0;0;1;S;Solver;x;\n"
         "OG0020;trap;100;-80;0;1.5708;0;0;1;\n"

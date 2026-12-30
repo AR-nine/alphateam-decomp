@@ -64,7 +64,11 @@ bool World::parse(Bytes puz){
             if(equal(type,"I") && equal(key,"Invisible")) a.invisible=coordinate(value)!=0;
             if(equal(key,"Number") && coordinate(value)>0) a.required=coordinate(value);
             if(equal(key,"On") || equal(key,"BeltSpeed")) a.on=coordinate(value)!=0;
-            if(equal(key,"Momentum") && coordinate(value)>0) a.mobile=true;
+            if(equal(key,"Momentum")){
+                for(unsigned j=0;j<value.size;++j)
+                    if(value.data[j]>='1' && value.data[j]<='9') a.mobile=true;
+            }
+            if(equal(key,"Orientation")) a.negative=equal(value,"neg");
             if(!equal(type,"S")) continue;
             if(equal(key,"Solver")) a.solver=true;
             if(equal(key,"DriveActor")) a.driver=value;
@@ -75,6 +79,15 @@ bool World::parse(Bytes puz){
             if(equal(key,"Goal")) a.goal=true;
         }
     }
+    unsigned mobile=count;
+    for(unsigned i=0;i<count;++i){
+        if(actors[i].solver) return true;
+        if(actors[i].mobile){
+            if(mobile!=count) return true;
+            mobile=i;
+        }
+    }
+    if(mobile<count) actors[mobile].solver=true;
     return count!=0;
 }
 bool World::signal(const char* tag){

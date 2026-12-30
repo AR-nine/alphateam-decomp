@@ -5,7 +5,7 @@ using hal::Bytes;
 struct Actor {
     Bytes kind,name,tag,target,ends[2],driver;
     unsigned required,received;
-    bool solver,on,mobile,stored;
+    bool solver,on,mobile,stored,negative;
     int x,y,z;
     Bytes transform[7];
     bool invisible;
