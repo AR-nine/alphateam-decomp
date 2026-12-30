@@ -6,6 +6,14 @@ An independent C++17 project exploring the formats and runtime of **LEGO Alpha T
 
 **Iteration 5** adds a pause menu, local stereo music loops and drive connections. All 111 PUZ entries loaded. With supplied layouts, 20 of 51 episode missions reached the exit within 600 ticks, up from 15. Placement and mechanics are still approximate. See the [compatibility report in Russian](ITERATION_5_REPORT.md).
 
+## Headquarters, scenes and intro
+
+Start `alpha` without a mission to enter the original MM.PUZ headquarters. Enter or click to confirm, use Up/Down to select, and press Esc for the mission browser during play. Settings switches music and visual effects. F3 toggles diagnostic connections. Passing a PUZ filename skips the intro and HQ.
+
+To enable the local Indeo 5 intro, install `opencv-python-headless` in the build Python environment and add `-DINTRO_AVI=/absolute/path/to/lmiintro.avi` to the desktop CMake configuration. The FFmpeg backend prepares a local 762 MB cache at build time. Keep it beside the executable. Esc, Space or a left click skips playback. Without the cache the game opens HQ directly. This disc has no separate episode movies. Briefings use the supplied localization and art.
+
+`--showcase` captures HQ and a briefing. `--intro-test` captures one video frame. `--gl-audit` draws five frames for each PUZ. Run these from a build directory. The [iteration 6 report](ITERATION_6_REPORT.md) covers the 111-scene test and remaining visual approximations.
+
 ## Build and test without game files
 
 Use a C++17 compiler with filesystem support, CMake 3.20+ and Python 3.11+. Run commands from the repository root.
