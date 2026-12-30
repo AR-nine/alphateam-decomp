@@ -27,7 +27,7 @@ struct GL {
     std::vector<Buffer> buffers;
     std::vector<U> textures;
     U program=0,white=0;
-    int camera,model,glow,ui;
+    int camera,model,glow,ui,haze,points,material,clockTime;
     int stream=-1;
     decltype(proc<void,U>("")) bindArray=proc<void,U>("glBindVertexArray");
     PFNGLUNIFORMMATRIX4FVPROC matrix=proc<void,int,int,unsigned char,const float*>("glUniformMatrix4fv");
@@ -57,9 +57,12 @@ uniform mat4 camera,model;
 uniform int hud;
 out vec2 uv,lm;
 out vec4 shade;
+out vec3 pos;
 void main(){
-    if(hud!=0){gl_Position=vec4(position,1);shade=tint;uv=texCoord;lm=vec2(0);return;}
+    pos=position;
+    if(hud!=0){gl_Position=hud==2?camera*vec4(position,1):vec4(position,1);shade=tint;uv=texCoord;lm=vec2(0);return;}
     vec4 world=model*vec4(position,1);
+    pos=world.xyz;
     gl_Position=camera*world;
     vec3 n=normalize(mat3(transpose(inverse(model)))*normal);
     float diffuse=max(dot(n,normalize(vec3(-0.4,-0.5,0.85))),0.0);
@@ -69,17 +72,31 @@ void main(){
 })";
         const char* frag=R"(#version 330 core
 uniform sampler2D albedo,lightmap;
-uniform float glow;
+uniform float glow,seconds;
+uniform int surface;
+uniform vec4 fog,lights[8];
+in vec3 pos;
 uniform int hud;
 in vec2 uv,lm;
 in vec4 shade;
 out vec4 color;
 void main(){
-    vec4 s=texture(albedo,uv)*shade;
+    vec2 st=uv;
+    if(hud==0 && surface>0 && surface<3)
+        st+=vec2(seconds*0.022,0.012*sin(uv.x*12.0+seconds*1.8));
+    vec4 s=texture(albedo,st)*shade;
     if(hud!=0){color=s;return;}
     if(s.a<0.1) discard;
     vec3 lit=s.rgb*(0.54+0.53*texture(lightmap,lm).rgb);
-    color=vec4(lit+glow*vec3(0.15,0.55,0.26),s.a);
+    for(int i=0;i<8;++i){
+        vec3 d=pos-lights[i].xyz;
+        float falloff=max(0.,1.-dot(d,d)/49000.);
+        lit+=vec3(1.,0.48,0.14)*lights[i].w*falloff*falloff;
+    }
+    if(surface==2) lit+=s.rgb*0.38;
+    if(surface==3) s.a*=0.16;
+    float amount=smoothstep(.09,.8,gl_FragCoord.z)*fog.w*.67;
+    color=vec4(mix(lit+glow*vec3(.15,.55,.26),fog.rgb,amount),s.a);
 })";
         program=proc<U>("glCreateProgram")();
         auto attach=proc<void,U,U>("glAttachShader");
@@ -94,6 +111,10 @@ void main(){
         proc<void,U>("glUseProgram")(program);
         auto location=proc<int,U,const char*>("glGetUniformLocation");
         auto sampler=proc<void,int,int>("glUniform1i");
+        haze=location(program,"fog");
+        points=location(program,"lights[0]");
+        material=location(program,"surface");
+        clockTime=location(program,"seconds");
         ui=location(program,"hud");
         camera=location(program,"camera");
         model=location(program,"model");
@@ -222,6 +243,7 @@ public:
                 auto key=event.key.keysym.sym;
                 if(key>=SDLK_1 && key<=SDLK_9) result.slot=key-SDLK_0;
                 if(key==SDLK_TAB) result.cycle=event.key.keysym.mod & KMOD_SHIFT?-1:1;
+                if(key==SDLK_F3) result.debug=true;
                 if(key==SDLK_l) result.link=true;
                 if(key==SDLK_p) result.reverse=true;
                 if(key==SDLK_q) result.rotate=true;
@@ -297,7 +319,20 @@ public:
         proc<void,U,U>("glBindBuffer")(GL_ARRAY_BUFFER,buffer.vbo);
         proc<void,U,GLsizeiptr,const void*,U>("glBufferData")(GL_ARRAY_BUFFER,vertices.size()*sizeof(Vertex),vertices.data(),GL_STREAM_DRAW);
     }
-    void overlay(unsigned texture,const std::vector<Vertex>& vertices) override {
+    void environment(const Atmosphere& a) override {
+        glClearColor(a.sky[0],a.sky[1],a.sky[2],1);
+        auto send=proc<void,int,int,const float*>("glUniform4fv");
+        send(gl->haze,1,a.fog.data());
+        send(gl->points,8,a.lights.data());
+        gl->scalar(gl->clockTime,a.time);
+    }
+    void surface(int type) override {
+        proc<void,int,int>("glUniform1i")(gl->material,type);
+        glDepthMask(type==3?GL_FALSE:GL_TRUE);
+    }
+    void effects(const std::vector<Vertex>& vertices) override {stream(0,vertices,true);}
+    void overlay(unsigned texture,const std::vector<Vertex>& vertices) override {stream(texture,vertices,false);}
+    void stream(unsigned texture,const std::vector<Vertex>& vertices,bool world) {
         if(vertices.empty()) return;
         if(gl->stream<0) gl->stream=int(gl->geometry(vertices));
         else {
@@ -305,15 +340,16 @@ public:
             update(gl->stream,vertices);
         }
         auto uniform=proc<void,int,int>("glUniform1i");
-        glDisable(GL_DEPTH_TEST);
+        if(world) glDepthMask(GL_FALSE); else glDisable(GL_DEPTH_TEST);
         if(texture){
             gl->active(GL_TEXTURE0);
             glBindTexture(GL_TEXTURE_2D,texture);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
         }
-        uniform(gl->ui,1);
+        uniform(gl->ui,world?2:1);
         gl->draw(gl->stream,texture,0,Matrix{},0);
         uniform(gl->ui,0);
+        glDepthMask(GL_TRUE);
         glEnable(GL_DEPTH_TEST);
     }
     void begin(const Matrix& view) override {

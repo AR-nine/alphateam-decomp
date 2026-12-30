@@ -10,6 +10,8 @@ class Toolbox {
     bool drop(unsigned,float,float,const Matrix&);
 public:
     std::vector<unsigned> route;
+    const auto& targets() const {return slots;}
+    const auto& platforms() const {return floors;}
     int selected=-1;
     bool invalid=false;
     static constexpr int perPage=9;

@@ -12,7 +12,15 @@ struct Image {
     std::vector<uint8_t> rgba;
 };
 Image decodeTga(Bytes bytes,int colorKey=0xff00ff);
+struct Atmosphere {
+    std::array<float,4> sky{.035f,.065f,.12f,1},fog{};
+    std::array<float,32> lights{};
+    float time=0;
+};
 struct IRenderer {
+    virtual void environment(const Atmosphere&) {}
+    virtual void effects(const std::vector<Vertex>&) {}
+    virtual void surface(int) {}
     virtual unsigned texture(const Image&)=0;
     virtual unsigned geometry(const std::vector<Vertex>&)=0;
     virtual void update(unsigned,const std::vector<Vertex>&)=0;

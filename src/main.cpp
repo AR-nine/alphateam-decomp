@@ -1,4 +1,5 @@
 #include "engine/hud.hpp"
+#include "engine/effects.hpp"
 #include "hal/host.hpp"
 #include <chrono>
 #include <algorithm>
@@ -12,7 +13,8 @@ int main(int argc,char** argv) try {
     const bool smoke=argc>1 && std::strcmp(argv[1],"--smoke")==0;
     bool headless=argc>1 && std::strcmp(argv[1],"--headless")==0;
     bool audit=argc>1 && std::strcmp(argv[1],"--audit")==0;
-    bool tour=argc>1 && std::strcmp(argv[1],"--tour")==0;
+    bool full=argc>1 && std::strcmp(argv[1],"--gl-audit")==0;
+    bool tour=full || (argc>1 && std::strcmp(argv[1],"--tour")==0);
     headless|=audit;
     int first=(headless || smoke || audit || tour)?2:1;
     auto upper=[](std::string text){
@@ -49,7 +51,7 @@ int main(int argc,char** argv) try {
     auto it=std::find(levels.begin(),levels.end(),requested);
     if(it==levels.end()) throw std::runtime_error("Unknown puzzle "+requested);
     int current=int(it-levels.begin()),total=int(levels.size());
-    bool muted=false;
+    bool muted=false,debug=false,enhanced=true;
     int visited=0,failures=0;
     // Keep this backing buffer alive longer than SDL_mixer's cached chunks.
     std::vector<uint8_t> footfall;
@@ -190,14 +192,37 @@ int main(int argc,char** argv) try {
         }
         engine::Menu menu(levels);
         std::string lastTitle,lastMusic;
+        engine::Effects fx(resources.get("Etc.pac",levelName));
+        float followX=0,followY=0,focus=0;
         auto drawScene=[&](){
-            host->begin(engine::camera(cx,cy,zoom));
+            float tx=0,ty=0,strength=0;
+            if(mission->state()==engine::Phase::Running){
+                for(unsigned i=0;i<world.count;++i) if(world.actors[i].solver && objects[i].visible){
+                    auto& o=objects[i];
+                    tx=-(projection[0]*o.x+projection[4]*o.y)*zoom;
+                    ty=-(projection[1]*o.x+projection[5]*o.y+projection[9]*o.z)*zoom;
+                    strength=.45f;
+                    break;
+                }
+            }
+            if(mission->state()==engine::Phase::Planning) followX=followY=focus=0;
+            if(!menu.open){
+                focus+=(strength-focus)*.045f;
+                followX+=((tx-cx)*strength-followX)*.045f;
+                followY+=((ty-cy)*strength-followY)*.045f;
+            }
+            float scale=1+focus*.45f;
+            auto view=engine::camera((cx+followX)*scale,(cy+followY)*scale,zoom*scale);
+            if(enhanced) fx.update(*mission,toolbox,objects,scene);
+            host->environment(enhanced?fx.air:hal::Atmosphere{});
+            host->begin(view);
             for(unsigned i=0;i<world.count;++i){
                 const auto& obj=objects[i];
                 bool selected=toolbox.selected>=0 && mission->inventory()[toolbox.selected]==i;
                 if(obj.visible) scene.draw(obj.kind,obj.matrix(),selected?1.f:world.actors[i].active?.7f:0,obj.playback);
             }
-            hud->wires(*mission,toolbox,objects,engine::camera(cx,cy,zoom));
+            if(enhanced) host->effects(fx.triangles);
+            if(debug) hud->wires(*mission,toolbox,objects,view);
             hud->draw(levelName,*mission,toolbox,objects);
         };
         auto soundtrack=[&](){
@@ -216,6 +241,7 @@ int main(int argc,char** argv) try {
             if(host){
                 auto input=host->poll();
                 if(input.quit) return automatic || tour?2:0;
+                if(input.debug) debug=!debug;
                 if(input.mute) muted=!muted;
                 if(!automatic && (input.menu || menu.open)){
                     if(!menu.open) pauseStart=Clock::now();
@@ -291,7 +317,7 @@ int main(int argc,char** argv) try {
                 host->present();
                 if(tour && world.ticks==5){
                     if(missing) return 2;
-                    if(++visited>=5) return 0;
+                    if(++visited>=(full?total:5)){std::printf("GL scenes=%d\n",visited);return 0;}
                     page=1;break;
                 }
             }

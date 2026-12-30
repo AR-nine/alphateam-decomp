@@ -394,9 +394,13 @@ void Scene::draw(const std::string& name,const Matrix& model,float glow,Playback
         asset.previous=playback;
     }
     for(auto& entry:asset.batches){
-        if(entry.first.first=="CLOUDS2.TGA" || entry.first.first=="WINDOW.TGA") continue;
+        auto& tex=entry.first.first;
+        int mode=tex.find("LAVA")!=tex.npos?2:tex.find("WATER")!=tex.npos?1:
+            (tex=="CLOUDS2.TGA" || tex=="WINDOW.TGA")?3:0;
+        if(mode) renderer->surface(mode);
         auto& b=entry.second;
         renderer->draw(b.mesh,b.base,b.light,model,glow);
+        if(mode) renderer->surface(0);
     }
 }
 }

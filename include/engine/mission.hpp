@@ -33,6 +33,7 @@ class Mission {
     void laser(unsigned);
 public:
     Mission(World&,std::vector<Instance>&);
+    const auto& rays() const {return beams;}
     Phase state() const {return phase;}
     unsigned panelIndex() const;
     unsigned doorIndex() const;
