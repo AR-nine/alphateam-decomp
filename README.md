@@ -4,6 +4,12 @@
 
 An independent C++17 project exploring the formats and runtime of **LEGO Alpha Team (Windows, 2000)**. The SDL2 and OpenGL 3.3 prototype loads the original textured environment and actor meshes from your own copy of the game.
 
+## Iteration 12
+
+The window, HUD, briefings and mission picker use display names. Press F3 to see the file ID in play. The original UILAYOUT groups provide the HQ, ten pages of missions, story panels and results. Choose the first card for the illustrated introduction. Click the logo in HQ to replay the AVI. Use the wheel or shoulder buttons to turn pages. Use 1–4 for compounds and 5 for training. Page Up and Page Down during play still browse the whole local catalogue.
+
+The supplied Russian edition uses the filename Locale_en.pac. Russian names come directly from the archive. To use original English strings alongside it, place your English edition's Locale_en.pac in extracted_game/English/. Without that archive the English names are project translations. [Verification and known differences](ITERATION_12_REPORT.md).
+
 ## Iteration 11
 
 In HQ, click Dash to start training or the screen to browse missions. Use the wheel to turn the camera. The four icons below the scene also work with a controller. Open Settings with the third icon.

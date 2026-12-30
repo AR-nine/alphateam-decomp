@@ -21,15 +21,30 @@ inline unsigned pov(unsigned angle){
 }
 struct PadBridge {
     unsigned previous=0;
+    std::string owner;
+    std::vector<DeviceState> history;
     Pad merge(const std::vector<DeviceState>& devices,unsigned taps){
-        Pad p;
-        auto strongest=[](float& a,float b){if(std::abs(b)>std::abs(a)) a=b;};
-        for(auto& device:devices){
-            auto& b=device.state;
-            p.down|=b.down;
-            strongest(p.lx,b.lx);strongest(p.ly,b.ly);strongest(p.rx,b.rx);
-            strongest(p.ry,b.ry);strongest(p.lt,b.lt);strongest(p.rt,b.rt);
+        // A resting wheel or an uncalibrated legacy axis can report full
+        // deflection forever. Route analog input from the last active device.
+        unsigned down=0;
+        int priority=0;
+        auto changed=[](float a,float b){return std::abs(a-b)>.03f;};
+        for(auto& d:devices){
+            auto old=std::find_if(history.begin(),history.end(),[&](auto& x){return x.name==d.name;});
+            auto& p=d.state;
+            down|=p.down;
+            Pad q=old==history.end()?Pad{}:old->state;
+            bool motion=changed(p.lx,q.lx)||changed(p.ly,q.ly)||changed(p.rx,q.rx)||
+                        changed(p.ry,q.ry)||changed(p.lt,q.lt)||changed(p.rt,q.rt);
+            // Some WinMM drivers initialize every unused axis at its minimum.
+            if(old==history.end() && d.name.find("WinMM")==0) motion=false;
+            int rank=(p.down&~q.down)?3:motion?2:owner==d.name?1:0;
+            if(rank>priority){priority=rank;owner=d.name;}
         }
+        history=devices;
+        Pad p;
+        for(auto& d:devices) if(d.name==owner) p=d.state;
+        p.down=down;
         p.pressed=(p.down|taps)&~previous;
         previous=p.down;
         return p;

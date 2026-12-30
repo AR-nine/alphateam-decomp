@@ -74,6 +74,8 @@ int main(){
         SDL_JoystickSetVirtualButton(joy,button,1);
         SDL_JoystickUpdate();
         auto input=host->poll();
+        for(auto& route:host->devices())
+            std::printf("%s lx=%.3f down=%x pad=%d pressed=%x\n",route.name.c_str(),route.state.lx,route.state.down,input.usingPad,input.pad.pressed);
         if(!input.usingPad || input.pad.lx<.9f || !input.pad.hit(hal::South)) return 16;
         if(host->poll().pad.hit(hal::South)) return 17;
         SDL_JoystickSetVirtualButton(joy,button,0);

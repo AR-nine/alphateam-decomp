@@ -19,6 +19,14 @@ int main(){
     auto held=bridge.merge(routes,1);
     CHECK(!held.pressed && held.lx==.75f && held.down==1);
     CHECK(!bridge.merge({},0).down && bridge.merge(routes,0).pressed==1);
+    hal::Pad wheel;wheel.lx=-1;
+    hal::PadBridge mixed;
+    CHECK(mixed.merge({{"WinMM",wheel},{"SDL",{}}},0).lx==0);
+    CHECK(mixed.merge({{"WinMM",wheel},{"SDL",native}},0).lx==.75f);
+    CHECK(mixed.merge({{"WinMM",wheel},{"SDL",{}}},0).lx==0);
+    CHECK(mixed.merge({{"WinMM",wheel},{"SDL",{}}},0).lx==0);
+    wheel.lx=.4f;
+    CHECK(mixed.merge({{"WinMM",wheel},{"SDL",{}}},0).lx==.4f);
     hal::Options options;
     hal::Input sample{};
     sample.pad.rx=-.8f;
