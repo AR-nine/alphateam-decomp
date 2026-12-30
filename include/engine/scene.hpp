@@ -54,7 +54,7 @@ struct Model {
     std::map<std::pair<std::string,std::string>,Batch> batches;
     unsigned shapes=0;
     std::function<void(Model&,Playback)> animate;
-    unsigned openingTicks=0,victoryTicks=0;
+    unsigned fallTicks=0,openingTicks=0,victoryTicks=0;
     Playback previous;
 };
 Model parseModel(Bytes bytes);

@@ -9,7 +9,7 @@ struct Director {
     Matrix shot{};
     Vec follow,stage,facing;
     bool staged=false;
-    bool ready()const{return !automatic || (delay && elapsed>=delay);}
+    bool ready()const{return delay && elapsed>=delay;}
     void update(Orbit& orbit,const Mission& mission,const std::vector<Instance>& list,
                 const Scene& scene,bool skipIntro,const hal::Input& in){
         auto phase=mission.state();
@@ -17,9 +17,13 @@ struct Director {
         if(changed){elapsed=delay=0;last=phase;intro=180;}
         ++elapsed;
         active=staged=false;
-        if(!automatic) return;
+        if(!automatic){
+            delay=phase==Phase::Blocked && mission.fallen()<list.size()?52:1;
+            return;
+        }
         if(orbit.agents.empty()){delay=1;return;}
         agentId=orbit.agents[orbit.agent];
+        if(phase==Phase::Blocked && mission.fallen()<list.size()) agentId=mission.fallen();
         auto& agent=list[agentId];
         Vec target{agent.x,agent.y,agent.z+32};
         auto& bank=orbit.cameras;
@@ -52,6 +56,10 @@ struct Director {
         }
         if(phase==Phase::Blocked){
             delay=65;
+            if(mission.fallen()<list.size()){
+                auto falling=mission.displayed(agentId);
+                target={falling.x,falling.y,std::max(agent.z+6,falling.z+32)};
+            }
             if(!choose("ABORT_CAM",target,true)) choose("TEEVEE_CAM",target,false);
             return;
         }

@@ -246,9 +246,25 @@ void Mission::apply(const World& plan){
     world.wire(plan);
     for(auto& [i,name]:aliases) std::swap(world.actors[i].name,name);
 }
+Instance Mission::displayed(unsigned id) const {
+    auto o=objects[id];
+    for(auto& f:falls) if(f.id==id){
+        unsigned age=world.ticks-f.start;
+        float t=std::min(1.f,age/36.f);
+        float travel=42*t*(2-t);
+        o.x+=travel*f.dx;o.y+=travel*f.dy;
+        o.z+=26*t-202*t*t;
+        o.visible=o.visible && age<36;
+        o.playback={Motion::Fall,age};
+        return o;
+    }
+    if(o.playback.motion==Motion::Rest && (o.kind.rfind("T001",0)==0 || o.kind=="T0001"))
+        o.playback={Motion::Idle,world.ticks};
+    return o;
+}
 void Mission::reset(){
     phase=Phase::Planning;
-    walkers.clear();
+    walkers.clear();falls.clear();
     beams.clear();impacts.clear();bombs.clear();
     events=0;remote.fill(false);operatorId.fill(512);
     objects=layout;
@@ -668,6 +684,11 @@ void Mission::advance(Walker& w){
     if(t>w.supported){
         a.playback={};
         if(w.threshold && goal && open()){phase=Phase::Complete;emit(Cue::Victory);}
+        else if(a.kind.rfind("T001",0)==0){
+            float dx=b.x-w.x,dy=b.y-w.y;
+            float length=std::max(1.f,std::hypot(dx,dy));
+            falls.push_back({w.id,world.ticks,dx/length,dy/length});
+        }
         w.stopped=true;
         return;
     }

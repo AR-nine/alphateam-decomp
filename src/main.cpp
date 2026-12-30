@@ -14,8 +14,9 @@
 #include <thread>
 
 int main(int argc,char** argv) try {
+    const bool fallTest=argc>1 && std::strcmp(argv[1],"--fall-test")==0;
     const bool shots=argc>1 && std::strcmp(argv[1],"--shots")==0;
-    const bool smoke=shots || (argc>1 && std::strcmp(argv[1],"--smoke")==0);
+    const bool smoke=fallTest || shots || (argc>1 && std::strcmp(argv[1],"--smoke")==0);
     bool showcase=argc>1 && std::strcmp(argv[1],"--showcase")==0;
     bool playback=argc>1 && std::strcmp(argv[1],"--intro-play")==0;
     bool preview=playback || (argc>1 && std::strcmp(argv[1],"--intro-test")==0);
@@ -172,7 +173,8 @@ int main(int argc,char** argv) try {
             mission->reset();
             world.ticks=0;
         }
-        if(automatic){
+        if(fallTest) mission->run();
+        if(automatic && !fallTest){
             std::string solved=levelName;
             auto dot=solved.rfind('.');
             engine::World plan{};
@@ -276,7 +278,7 @@ int main(int argc,char** argv) try {
             }
             host->begin(view);
             for(unsigned i=0;i<world.count;++i){
-                const auto& obj=objects[i];
+                const auto obj=mission->displayed(i);
                 bool selected=toolbox.selected>=0 && mission->inventory()[toolbox.selected]==i;
                 auto playback=obj.playback;
                 if(director.automatic && mission->state()==engine::Phase::Complete && director.agentId==i && director.elapsed>=director.closeStart){
@@ -658,8 +660,19 @@ int main(int argc,char** argv) try {
                     return 0;
                 }
                 if(tour && !visited && world.ticks==2) host->capture("planning.bmp");
-                if(smoke && world.ticks==1) host->capture("frame.bmp");
-                if(smoke && world.ticks==54) host->capture("run.bmp");
+                if(fallTest && mission->state()==engine::Phase::Blocked){
+                    if(mission->fallen()>=objects.size() || mission->open()) return 4;
+                    if(director.elapsed==14) host->capture("fall.bmp");
+                    if(director.ready()){
+                        panel.show(Screen::Failure);
+                        drawScene();hud->panel(panel,levelName,muted,enhanced,objects);
+                        host->capture("abort.bmp");
+                        std::printf("fall sequence complete at %u\n",world.ticks);
+                        return 0;
+                    }
+                }
+                if(smoke && !fallTest && world.ticks==1) host->capture("frame.bmp");
+                if(smoke && !fallTest && world.ticks==54) host->capture("run.bmp");
                 if(shots && world.ticks==95) host->capture("simulation.bmp");
                 if(shots && mission->state()==engine::Phase::Complete){
                     if(director.elapsed==director.closeStart+32) host->capture("victory-shot.bmp");
@@ -685,7 +698,7 @@ int main(int argc,char** argv) try {
         bool complete=mission->state()==engine::Phase::Complete;
         std::printf("ticks=%u door=%d complete=%d elapsed=%.3f\n",unsigned(world.ticks),
                     int(mission->open()),int(complete),std::chrono::duration<double>(Clock::now()-start).count());
-        return automatic && world.ticks!=300 ? 2:0;
+        return fallTest || (automatic && world.ticks!=300) ? 2:0;
     }
 } catch(const std::exception& e){
     std::fprintf(stderr,"%s\n",e.what());

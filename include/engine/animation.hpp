@@ -1,7 +1,7 @@
 #pragma once
 #include "hal/render.hpp"
 namespace engine {
-enum class Motion { Rest, Run, Press, Idle, Fidget, Victory, Opening };
+enum class Motion { Rest, Run, Press, Idle, Fidget, Victory, Opening, Fall };
 struct Playback {
     Motion motion=Motion::Rest;
     unsigned tick=0;

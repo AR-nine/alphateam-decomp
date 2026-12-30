@@ -169,7 +169,7 @@ struct Graph {
     float time=-1;
     void readAnimation(){
         std::string_view data(reinterpret_cast<const char*>(r.data.data),r.data.size);
-        for(auto [motion,name]:{std::pair{Motion::Run,"running"},std::pair{Motion::Press,"lever_pulla"},
+        for(auto [motion,name]:{std::pair{Motion::Fall,"falling_flailing"},std::pair{Motion::Run,"running"},std::pair{Motion::Press,"lever_pulla"},
                                 std::pair{Motion::Idle,"at_rest"},std::pair{Motion::Fidget,"fidget_a"},
                                 std::pair{Motion::Fidget,"fidget"},std::pair{Motion::Victory,"victory"},std::pair{Motion::Opening,"opening"}}){
             if(clips.count(motion)) continue;
@@ -401,6 +401,7 @@ Model parseModel(Bytes b){
             float ticks=(it->second.second-it->second.first)/80;
             return ticks>0 && ticks<1800?unsigned(std::round(ticks)):0u;
         };
+        model.fallTicks=duration(Motion::Fall);
         model.openingTicks=duration(Motion::Opening);
         model.victoryTicks=duration(Motion::Victory);
         std::printf("animation tracks=%zu clips=%zu\n",graph->tracks.size(),graph->clips.size());

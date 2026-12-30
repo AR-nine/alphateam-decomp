@@ -146,6 +146,11 @@ int main(int argc,char** argv){
         scene.load("T0011");
         CHECK(scene.model("OG0019A")->openingTicks==258);
         CHECK(scene.model("T0011")->victoryTicks==152);
+        for(int i=11;i<=16;++i){
+            auto kind="T00"+std::to_string(i);
+            scene.load(kind);
+            CHECK(scene.model(kind)->fallTicks==32);
+        }
         auto model=scene.model("E1020");
         CHECK(model && model->floors.size()>=12);
         bool supported=false;
@@ -168,17 +173,27 @@ int main(int argc,char** argv){
                 if(platform.z==108 && platform.contains(x,y)) return true;
             return false;
         };
+        CHECK(plan.displayed(runner).playback.motion==engine::Motion::Idle);
+        unsigned fallingFrames=0;
         CHECK(!supportedAt(-220,-410));
         CHECK(!plan.canPlace(plan.inventory().front(),-220,-410,108));
         plan.run();
         for(int i=0;i<600;++i){
             plan.tick();
             CHECK(supportedAt(list[runner].x,list[runner].y));
+            auto visual=plan.displayed(runner);
+            if(plan.fallen()==runner && visual.visible){
+                CHECK(visual.playback.motion==engine::Motion::Fall);
+                CHECK(visual.x>=-225 && visual.z<=110);
+                ++fallingFrames;
+            }
             CHECK(!plan.open() && !puzzle->solved && !plan.consume(Cue::Victory));
         }
         CHECK(plan.state()==Phase::Blocked && plan.consume(Cue::Fail));
+        CHECK(fallingFrames==36 && !plan.displayed(runner).visible);
         CHECK(list[runner].x>=-180 && list[runner].x<-170 && list[runner].y==-410);
         plan.reset();
+        CHECK(plan.displayed(runner).visible && plan.fallen()==list.size());
         engine::Toolbox box(plan,list,scene);
         auto view=engine::camera(0,0,1);
         auto id=plan.inventory().at(0);
