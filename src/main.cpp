@@ -269,7 +269,7 @@ int main(int argc,char** argv) try {
             engine::Shot origin{orbit.eye(),orbit.forward(),orbit.fov,{},{}};
             for(const auto& goal:bank.shots){
                 scripted+=!goal.tag.empty();
-                bool clear=orbit.clearPath(origin.eye,goal.eye);
+                bool clear=orbit.clearFlight(origin.eye,goal.eye);
                 cuts+=!clear;
                 for(int tick=0;tick<=18;++tick){
                     auto sample=engine::flight(origin,goal,clear?tick/18.f:float(tick>0));
@@ -466,7 +466,7 @@ int main(int argc,char** argv) try {
                                 if(currentCredit!=shot){
                                     previousCredit=currentCredit;
                                     currentCredit=shot;
-                                    glide=previousCredit && orbit.clearPath(previousCredit->eye,shot->eye);
+                                    glide=previousCredit && orbit.clearFlight(previousCredit->eye,shot->eye);
                                 }
                                 if(glide) frame=engine::flight(*previousCredit,*shot,(reelTick%300)/40.f);
                             }else if(dialog){
@@ -896,6 +896,11 @@ int main(int argc,char** argv) try {
                     // gameplay depth. Sky, HUD and clear pixels must not count.
                     auto v=orbit.view();
                     for(float value:v) if(!std::isfinite(value)) return 3;
+                    if(orbit.authoredStart && !padPreview){
+                        auto startEye=orbit.cameras.shots[orbit.presets[orbit.initial]].eye;
+                        if((orbit.eye()-startEye).length()>.05f)
+                            throw std::runtime_error("Planning camera is not at its PUZ mount");
+                    }
                     float fraction=host->depthCoverage(0.f,.9995f);
                     std::printf("world coverage %s = %.4f, camera %.4f %.4f %.4f\n",
                                 levelName,fraction,v[0],v[12],v[13]);
@@ -926,6 +931,27 @@ int main(int argc,char** argv) try {
                     if(!padPreview){
                         if(orbit.presets.size()>1){
                             auto saved=orbit;
+                            for(unsigned j=0;j<orbit.presets.size();++j){
+                                orbit.change(1);
+                                orbit.transition=0;
+                                auto mount=orbit;
+                                for(int sign:{-1,1}){
+                                    orbit=mount;
+                                    hal::Input drag{};
+                                    drag.dolly=sign*3200.f;
+                                    for(int k=0;k<3;++k){
+                                        auto prior=orbit.eye();
+                                        orbit.step(drag,objects,false);
+                                        auto eye=orbit.eye();
+                                        if(!std::isfinite(eye.length()) || (eye-orbit.bounded(eye)).length()>.01f ||
+                                           !orbit.clearPath(prior,eye)) throw std::runtime_error("Camera escaped during dolly");
+                                    }
+                                }
+                                orbit=mount;
+                                drawScene();
+                                host->capture((std::string(levelName)+"-mount"+std::to_string(orbit.current)+".bmp").c_str());
+                            }
+                            orbit=saved;
                             for(int direction:{-1,1}){
                                 hal::Input press{};
                                 press.click=press.leftHeld=true;

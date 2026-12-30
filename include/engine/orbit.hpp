@@ -32,13 +32,17 @@ inline Shot flight(const Shot& a,const Shot& b,float progress){
 }
 struct Cameras {
     std::vector<Shot> shots;
-    float nearZ=10,farZ=10000;
+    float nearZ=10,farZ=10000,minHeight=-1e8f,maxHeight=1e8f;
     explicit Cameras(Bytes bytes){
         if(!bytes) return;
         std::istringstream stream(std::string(reinterpret_cast<const char*>(bytes.data),bytes.size));
         std::string line;
         while(std::getline(stream,line)){
             if(!line.empty() && line.back()=='\r') line.pop_back();
+            if(line.find("CAMLIMIT ")==0){
+                float a,b;
+                if(std::istringstream(line.substr(9))>>a>>b && a<b){minHeight=a;maxHeight=b;}
+            }
             if(line.find("NEARFAR ")==0){
                 float a,b;
                 if(std::istringstream(line.substr(8))>>a>>b && a>0 && b>a) {nearZ=a;farZ=b;}
@@ -97,13 +101,65 @@ struct Orbit {
     Cameras cameras;
     float yaw=0,pitch=.92f,zoom=1,targetYaw=0,targetPitch=.92f,targetZoom=1,vx=0,vy=0;
     float left=1e9f,right=-1e9f,bottom=1e9f,top=-1e9f,floorZ=0;
+    Vec lower{-1e8f,-1e8f,-1e8f},upper{1e8f,1e8f,1e8f};
+    Vec bounded(Vec v)const{
+        return {std::clamp(v.x,lower.x,upper.x),std::clamp(v.y,lower.y,upper.y),std::clamp(v.z,lower.z,upper.z)};
+    }
     float baseYaw=0,basePitch=.92f,radius=650,fov=60;
     Vec center,focus;
     int agent=0;
     bool tracking=false,running=false;
     std::vector<unsigned> agents;
-    struct Triangle{Vec p,a,b;};
+    struct Triangle{
+        Vec p,a,b;
+        Vec low{std::min({p.x,p.x+a.x,p.x+b.x}),std::min({p.y,p.y+a.y,p.y+b.y}),std::min({p.z,p.z+a.z,p.z+b.z})};
+        Vec high{std::max({p.x,p.x+a.x,p.x+b.x}),std::max({p.y,p.y+a.y,p.y+b.y}),std::max({p.z,p.z+a.z,p.z+b.z})};
+        Vec closest(Vec q) const {
+            Vec n=a.cross(b);
+            Vec d=q-p;
+            float area=n.dot(n),u=d.cross(b).dot(n),v=a.cross(d).dot(n);
+            if(area>1e-8f && u>=0 && v>=0 && u+v<=area) return p+(a*u+b*v)*(1/area);
+            auto edge=[&](Vec start,Vec e){
+                return start+e*std::clamp((q-start).dot(e)/std::max(1e-9f,e.dot(e)),0.f,1.f);
+            };
+            auto best=edge(p,a);
+            for(auto pt:{edge(p,b),edge(p+a,b-a)})
+                if((pt-q).dot(pt-q)<(best-q).dot(best-q)) best=pt;
+            return best;
+        }
+    };
     std::vector<Triangle> shell;
+    // Sweep a sphere enclosing the near plane. Each closest point gives
+    // a supporting plane and a conservative advance, including at seams.
+    float clearance() const {
+        float k=std::tan(std::max(75.f,fov)*.00872664626f);
+        return cameras.nearZ*std::sqrt(1+1.391f*k*k)+1;
+    }
+    Vec sweep(Vec start,Vec end) const {
+        Vec ray=end-start;
+        float limit=ray.length(),r=clearance();
+        if(limit<.0001f) return start;
+        Vec dir=ray.unit();
+        Vec lo{std::min(start.x,end.x)-r,std::min(start.y,end.y)-r,std::min(start.z,end.z)-r};
+        Vec hi{std::max(start.x,end.x)+r,std::max(start.y,end.y)+r,std::max(start.z,end.z)+r};
+        for(const auto& tri:shell){
+            if(tri.high.x<lo.x || tri.low.x>hi.x || tri.high.y<lo.y || tri.low.y>hi.y ||
+               tri.high.z<lo.z || tri.low.z>hi.z) continue;
+            float t=0;
+            for(int i=0;i<12 && t<limit;++i){
+                auto at=start+dir*t;
+                auto delta=at-tri.closest(at);
+                float dist=delta.length(),speed=-dir.dot(delta)/std::max(.0001f,dist);
+                if(speed<=.00001f) break; // Allow backing out of a tight mount.
+                if(dist<=r+.001f || i==11){limit=t;break;}
+                t+=(dist-r)/speed;
+            }
+        }
+        return limit>=ray.length()?end:start+dir*limit;
+    }
+    bool clearFlight(Vec a,Vec b) const {
+        return (sweep(a,b)-b).length()<.01f && clearPath(a,b);
+    }
     Vec forward() const {
         float c=std::cos(pitch);
         return {std::sin(yaw)*c,std::cos(yaw)*c,-std::sin(pitch)};
@@ -128,7 +184,7 @@ struct Orbit {
                 if(hit>.01f && hit<limit-.01f) return from;
                 continue;
             }
-            if(hit>32 && hit<limit+12) limit=std::max(24.f,hit-12);
+            if(hit>cameras.nearZ+2 && hit<limit+clearance()) limit=std::min(limit,std::max(cameras.nearZ+1,hit-clearance()));
         }
         return from+d*limit;
     }
@@ -143,7 +199,16 @@ struct Orbit {
     bool fixed=false;
     Vec position;
     float distance=0;
-    Vec eye()const{return fixed?position:safe(focus,focus-forward()*(radius/zoom));}
+    Vec constrained;
+    bool constrainedView=false,authoredStart=false;
+    Vec eye()const{
+        if(fixed) return position;
+        if(constrainedView) return constrained;
+        auto desired=focus-forward()*(radius/zoom);
+        // A floor-height pivot may be inside a platform. The PUZ mount
+        // is the starting point for collision, never that virtual pivot.
+        return authoredStart && !tracking?desired:safe(focus,desired);
+    }
     void setView(Vec origin,Vec dir,float angle){
         fixed=true;tracking=false;vx=vy=0;
         position=origin;
@@ -161,28 +226,10 @@ struct Orbit {
         auto& s=cameras.shots[presets[current]];
         setView(s.eye,s.forward,s.fov);
         // Cut instead of travelling through a wall between camera mounts.
-        transition=clearPath(previousEye,s.eye)?16:0;
+        transition=clearFlight(previousEye,s.eye)?16:0;
     }
     void slide(Vec offset){
-        float length=offset.length();
-        if(length<.001f) return;
-        // Probe beyond the end of a short drag to maintain near-plane clearance.
-        Vec d=offset.unit();
-        float allowed=length;
-        for(auto& t:shell){
-            auto h=d.cross(t.b);
-            float det=t.a.dot(h);
-            if(std::abs(det)<.0001f) continue;
-            auto delta=position-t.p;
-            float u=delta.dot(h)/det;
-            if(u<0 || u>1) continue;
-            auto q=delta.cross(t.a);
-            float v=d.dot(q)/det;
-            if(v<0 || u+v>1) continue;
-            float hit=t.b.dot(q)/det;
-            if(hit>0) allowed=std::min(allowed,std::max(0.f,hit-cameras.nearZ-2));
-        }
-        position=position+d*allowed;
+        position=sweep(position,bounded(position+offset));
     }
     Matrix view()const{
         if(!transition) return perspective(eye(),forward(),fov,cameras.nearZ,cameras.farZ);
@@ -207,7 +254,7 @@ struct Orbit {
         for(unsigned i=0;i<list.size();++i){
             auto& o=list[i];
             if(!o.visible || o.kind.empty()) continue;
-            if(o.kind[0]=='E' && scene){
+            if(scene && (o.kind[0]=='E' || o.kind.rfind("OG",0)==0)){
                 if(auto model=scene->model(o.kind)){
                     auto m=o.matrix();
                     auto point=[&](Vertex p){return Vec{m[0]*p.x+m[4]*p.y+m[8]*p.z+m[12],
@@ -239,7 +286,7 @@ struct Orbit {
             float dist=(center.z-s.eye.z)/s.forward.z;
             auto p=s.eye+s.forward*dist;
             if(p.x<left || p.x>right || p.y<bottom || p.y>top) continue;
-            center=p;radius=dist;fov=s.fov;
+            center=p;radius=dist;fov=s.fov;authoredStart=true;
             for(unsigned i=0;i<presets.size();++i)
                 if(&s==&cameras.shots[presets[i]]) current=int(i);
             baseYaw=std::atan2(s.forward.x,s.forward.y);
@@ -248,8 +295,21 @@ struct Orbit {
         }
         initial=current;
         focus=center;yaw=targetYaw=baseYaw;pitch=targetPitch=basePitch;
+        if(!shell.empty() && !presets.empty()){
+            // Open seams in the decorative shell must not permit unlimited travel.
+            float pad=std::clamp(radius*.45f,150.f,480.f);
+            lower={left-pad,bottom-pad,cameras.minHeight};
+            upper={right+pad,top+pad,std::min(cameras.maxHeight,floorZ+radius+pad)};
+            auto includeView=[&](Vec p){
+                lower={std::min(lower.x,p.x),std::min(lower.y,p.y),std::min(lower.z,p.z)};
+                upper={std::max(upper.x,p.x),std::max(upper.y,p.y),std::max(upper.z,p.z)};
+            };
+            includeView(eye());
+            for(auto i:presets) includeView(cameras.shots[i].eye);
+        }
     }
     void step(const hal::Input& in,const std::vector<Instance>& list,bool run){
+        auto before=eye();
         if(transition) --transition;
         if(in.zoom || in.lookX || in.lookY || in.orbit || in.tilt || in.dolly || in.centerView ||
            in.turn || in.held || in.panX || in.panY || in.dx || in.dy) transition=0;
@@ -259,7 +319,15 @@ struct Orbit {
             tracking=run && !agents.empty();running=run;
             if(tracking && in.cycle) agent=(agent+in.cycle+int(agents.size()))%int(agents.size());
             fixed=false;
-            if(!tracking){targetYaw=baseYaw;targetPitch=basePitch;focus=center;}
+            constrainedView=false;
+            if(!tracking){
+                targetYaw=baseYaw;targetPitch=basePitch;focus=center;
+                if(!shell.empty()){
+                    yaw=baseYaw;pitch=basePitch;zoom=1;
+                    if(!presets.empty()) fov=cameras.shots[presets[initial]].fov;
+                    before=eye();
+                }
+            }
             targetZoom=tracking?1.6f:1;vx=vy=0;
         }
         if(in.preset) change(in.preset);
@@ -282,7 +350,7 @@ struct Orbit {
             if(in.orbit || in.tilt || in.turn || in.held){
                 yaw+=in.orbit+.035f*(in.held?in.held:in.turn);
                 pitch=std::clamp(pitch+in.tilt,-1.54f,1.54f);
-                position=safe(focus,focus-forward()*distance);
+                position=sweep(position,bounded(focus-forward()*distance));
             }
             targetYaw=yaw;targetPitch=pitch;
             Vec side{std::cos(yaw),-std::sin(yaw),0};
@@ -299,6 +367,7 @@ struct Orbit {
         pitch+=(targetPitch-pitch)*.18f;
         targetZoom=std::clamp(targetZoom*std::exp(.18f*in.zoom),.55f,4.f);
         auto anchor=unproject(view(),in.x,in.y,focus.z);
+        constrainedView=false;
         zoom+=(targetZoom-zoom)*.2f;
         if(!tracking && in.zoom && anchor.valid){
             auto next=unproject(view(),in.x,in.y,focus.z);
@@ -314,6 +383,15 @@ struct Orbit {
             focus=focus*.87f+Vec{o.x,o.y,o.z+30}*.13f;
         }
         focus.x=std::clamp(focus.x,left,right);focus.y=std::clamp(focus.y,bottom,top);
+        if(!shell.empty() && !in.home && !tracking){
+            auto desired=bounded(eye());
+            constrained=sweep(before,desired);
+            constrainedView=true;
+            // Do not accumulate invisible pan motion on the other side of a wall.
+            auto correction=constrained-desired;
+            focus.x=std::clamp(focus.x+correction.x,left,right);
+            focus.y=std::clamp(focus.y+correction.y,bottom,top);
+        }
     }
 };
 }

@@ -38,6 +38,9 @@ struct Director {
         Vec target{agent.x,agent.y,agent.z+32};
         auto& bank=orbit.cameras;
         auto set=[&](Vec eye,Vec direction,float fov){
+            if(direction.length()<.01f){
+                eye=orbit.eye();direction=orbit.forward();fov=orbit.fov;
+            }
             lastEye=eye;lastDirection=direction.unit();lastFov=fov;
             shot=perspective(eye,direction,fov,bank.nearZ,bank.farZ);
             active=true;
@@ -57,7 +60,7 @@ struct Director {
                 mount=int(best-bank.shots.data());
                 if(!continuing || previousMount!=mount){
                     anchor={lastEye,lastDirection,lastFov,{},{}};
-                    flightTick=continuing && phase!=Phase::Blocked && orbit.clearPath(lastEye,best->eye)?0:18;
+                    flightTick=continuing && phase!=Phase::Blocked && orbit.clearFlight(lastEye,best->eye)?0:18;
                 }
                 Shot goal{best->eye,aim?(subject-best->eye).unit():best->forward,best->fov,{},{}};
                 if(flightTick<18) goal=flight(anchor,goal,++flightTick/18.f);
@@ -72,7 +75,7 @@ struct Director {
                 auto& first=bank.shots.front();
                 if(first.tag.empty() && first.forward.z>-.55f){
                     float t=std::clamp((intro-55.f)/55.f,0.f,1.f);
-                    if(intro==1) introClear=orbit.clearPath(first.eye,orbit.eye());
+                    if(intro==1) introClear=orbit.clearFlight(first.eye,orbit.eye());
                     if(!introClear && t>0) return;
                     auto view=flight(first,{orbit.eye(),orbit.forward(),orbit.fov,{},{}},t);
                     set(view.eye,view.forward,view.fov);

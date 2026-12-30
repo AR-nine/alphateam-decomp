@@ -104,7 +104,20 @@ int main(){
     Orbit cam(w,items);
     cam.shell.push_back({{5,-10,-10},{0,30,0},{0,0,30}});
     CHECK(!cam.clearPath({0,0,0},{40,0,0}) && cam.clearPath({0,0,0},{4,0,0}));
-    cam.shell.clear();
+    CHECK(cam.sweep({-60,0,0},{50,0,0}).x<5-cam.cameras.nearZ);
+    CHECK(cam.sweep({-60,-13,0},{50,-13,0}).x<5); // Edge grazed by near plane only.
+    CHECK(cam.sweep({0,0,0},{-50,0,0}).x==-50);
+    cam.setView({-60,0,0},{1,0,0},60);
+    for(int i=0;i<80;++i) cam.slide({2,0,0});
+    CHECK(cam.eye().x<=5-cam.clearance()+.01f);
+    cam.slide({-20,0,0});
+    CHECK(cam.eye().x<5-cam.clearance()-19);
+    cam.fixed=false;
+    cam.constrainedView=true;cam.constrained={-45,0,0};
+    hal::Input pivot{};pivot.lookX=.02f;
+    cam.step(pivot,items,false);
+    CHECK(std::abs(cam.eye().x+45)<.01f);
+    cam=Orbit(w,items);
     {
         Orbit manual(w,items);
         manual.cameras.shots={{{100,10,240},{0,1,0},60,"",""},
