@@ -1,6 +1,8 @@
 #include "engine/profile.hpp"
 #include <algorithm>
 #include <sstream>
+#include <string_view>
+#include <set>
 namespace engine {
 bool Profile::campaign(const std::string& name){
     return name.size()==9 && name[0]=='M' && name[1]>='1' && name[1]<='4' &&
@@ -11,17 +13,96 @@ bool Profile::award(const std::string& mission){
 }
 std::string Profile::encode() const {
     std::ostringstream out;
-    out<<"ALPHA 1 "<<russian<<' '<<volume<<' '<<effects<<' '<<mute<<' '<<stars.size()<<'\n';
-    for(auto& [name,count]:stars) out<<name<<' '<<count<<'\n';
-    return out.str()+"END\n";
+    out<<std::boolalpha<<"{\n  \"version\": 2,\n  \"language\": \""<<(russian?"RU":"EN")
+       <<"\",\n  \"volume\": "<<volume<<",\n  \"effects\": "<<effects
+       <<",\n  \"mute\": "<<mute<<",\n  \"stars\": "<<stars.size()<<",\n  \"completed\": [";
+    bool first=true;
+    for(const auto& entry:stars){
+        if(!first) out<<", ";
+        out<<'"'<<entry.first<<'"';
+        first=false;
+    }
+    out<<"]\n}\n";
+    return out.str();
+}
+namespace {
+// The save schema contains only ASCII keys, level IDs, booleans and small integers.
+struct Reader {
+    std::string_view input;
+    void ws(){input.remove_prefix(std::min(input.size(),input.find_first_not_of(" \n\t\r")));}
+    bool take(std::string_view token){
+        ws();
+        if(input.substr(0,token.size())!=token) return false;
+        input.remove_prefix(token.size());
+        return true;
+    }
+    bool string(std::string& s){
+        if(!take("\"")) return false;
+        auto end=input.find('"');
+        if(end==input.npos) return false;
+        s=input.substr(0,end);
+        input.remove_prefix(end+1);
+        return true;
+    }
+    bool number(int& n){
+        ws();
+        auto digits=input.find_first_not_of("0123456789");
+        if(!digits || digits>3 || (digits>1 && input[0]=='0')) return false;
+        n=0;
+        for(char c:input.substr(0,digits)) n=n*10+c-'0';
+        input.remove_prefix(digits);
+        return true;
+    }
+    bool boolean(bool& v){
+        if(take("true")){v=true;return true;}
+        if(take("false")){v=false;return true;}
+        return false;
+    }
+};
+bool jsonProfile(const std::string& data,Profile& p){
+    Reader in{data};
+    if(!in.take("{")) return false;
+    int total=-1,version=0;
+    std::set<std::string> keys;
+    do {
+        std::string key,value;
+        if(!in.string(key) || !keys.insert(key).second || !in.take(":")) return false;
+        if(key=="version"){if(!in.number(version) || version!=2) return false;}
+        else if(key=="language"){
+            if(!in.string(value) || (value!="RU" && value!="EN")) return false;
+            p.russian=value=="RU";
+        }else if(key=="volume"){if(!in.number(p.volume) || p.volume>100) return false;}
+        else if(key=="effects"){if(!in.boolean(p.effects)) return false;}
+        else if(key=="mute"){if(!in.boolean(p.mute)) return false;}
+        else if(key=="stars"){if(!in.number(total) || total>51) return false;}
+        else if(key=="completed"){
+            if(!in.take("[")) return false;
+            if(!in.take("]")){
+                do {
+                    if(!in.string(value) || !p.award(value)) return false;
+                }while(in.take(","));
+                if(!in.take("]")) return false;
+            }
+        }else return false;
+    }while(in.take(","));
+    if(!in.take("}")) return false;
+    in.ws();
+    return in.input.empty() && keys.size()==7 && int(p.stars.size())==total;
+}
 }
 bool Profile::decode(const std::string& data){
+    Profile next;
+    if(!jsonProfile(data,next)) return false;
+    *this=std::move(next);
+    return true;
+}
+bool Profile::legacy(const std::string& data){
     Profile next;
     std::istringstream in(data);
     std::string magic;
     unsigned version,n;
     if(!(in>>magic>>version>>next.russian>>next.volume>>next.effects>>next.mute>>n) ||
-       magic!="ALPHA" || version!=1 || next.volume<0 || next.volume>100 || n>512) return false;
+       magic!="ALPHA" || version!=1 || next.volume<0 || next.volume>100 || n>51) return false;
     for(unsigned i=0;i<n;++i){
         int score;
         std::string id;

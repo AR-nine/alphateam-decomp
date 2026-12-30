@@ -10,6 +10,7 @@ struct Profile {
     bool award(const std::string& mission);
     static bool campaign(const std::string&);
     std::string encode() const;
+    bool legacy(const std::string&);
     bool decode(const std::string&);
 };
 std::string successor(const std::vector<std::string>&,std::string level);

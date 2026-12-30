@@ -61,10 +61,12 @@ void Hud::text(float x,float baseline,float height,unsigned color,const std::str
     for(unsigned char ch:s){
         if(ch<33 || unsigned(86+18*(ch-32))>font.size){x+=height*.45f;continue;}
         auto p=font.data+86+18*(ch-33);
-        int u=half(p),v=half(p+2),ascent=half(p+4),w=half(p+10);
+        int u=half(p),v=half(p+2),ascent=half(p+4);
+        // The right edge is relative to the pen, not the start of atlas ink.
+        int bearing=half(p+8),w=half(p+10)+bearing;
         // FNT2 stores ascent and descent separately. Crop neither descenders nor accents.
         int h=ascent+half(p+6);
-        quad(half(p+16)?extended:letters,x-half(p+8)*k,std::round(baseline)-ascent*k,w*k,h*k,
+        if(w>0 && h>0) quad(half(p+16)?extended:letters,x-bearing*k,std::round(baseline)-ascent*k,w*k,h*k,
             color,(u+.35f)/256.f,(v+.35f)/256.f,(w-.7f)/256.f,(h-.7f)/256.f);
         x+=half(p+12)*k;
     }

@@ -8,7 +8,7 @@ int main(){
     p.volume=25;p.effects=false;p.russian=false;p.mute=true;
     check(p.award("M1010.PUZ") && !p.award("M1010.PUZ"));
     for(auto s:{"MM.PUZ","M1010_SOLVED.PUZ","M0010.PUZ","M1ABC.PUZ"}) check(!p.award(s));
-    auto path=std::filesystem::path("test-profile.dat");
+    auto path=std::filesystem::path("test-profile.json");
     check(hal::writeProfile(path,p.encode()));
     check(p.award("M3010.PUZ") && hal::writeProfile(path,p.encode()));
     std::string data;
@@ -18,6 +18,18 @@ int main(){
     check(q.decode(data) && q.stars==p.stars && !q.effects && !q.russian && q.volume==25 && q.mute);
     for(auto bad:{"ALPHA 8 0 50 1 0 0 END","ALPHA 1 0 200 1 0 0 END","ALPHA 1 0 50 1 0 1 M1010.PUZ 1"})
         check(!q.decode(bad) && q.encode()==data);
+    check(data.front()=='{' && data.find("\"stars\": 2")!=std::string::npos);
+    Profile old;
+    check(old.legacy("ALPHA 1 0 25 0 1 2 M1010.PUZ 1 M3010.PUZ 1 END") && old.encode()==data);
+    check(!old.legacy("ALPHA 1 0 50 1 0 1 M1010.PUZ 1"));
+    for(auto bad:{data.substr(0,data.size()-2),data+"false",
+                  std::string(data).replace(data.find("M3010"),5,"M1010"),
+                  std::string(data).replace(data.find("25"),2,"125"),
+                  std::string(data).replace(data.find("EN"),2,"ZZ"),
+                  std::string(data).replace(data.find("\"stars\": 2"),10,"\"stars\": 1")})
+        check(!q.decode(bad) && q.encode()==data);
+    check(q.decode(R"({"completed":[],"effects":true,"language":"RU","mute":false,"stars":0,"version":2,"volume":0})"));
+    check(q.russian && q.volume==0 && q.stars.empty());
     std::vector<std::string> levels={"M1010.PUZ","M1010_SOLVED.PUZ","M1020.PUZ","M2010.PUZ","MM.PUZ"};
     check(successor(levels,levels[0])==levels[2] && successor(levels,levels[1])==levels[2]);
     check(successor(levels,levels[2])==levels[3] && successor(levels,levels[3])=="MM.PUZ");

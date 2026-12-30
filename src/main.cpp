@@ -78,7 +78,12 @@ int main(int argc,char** argv) try {
     if(host && !preview && !tour && !smoke && !showcase){
         savePath=fs::u8path(host->profilePath());
         std::string bytes;
-        if(savePath.empty() || !hal::readProfile(savePath,bytes) || (!bytes.empty() && !profile.decode(bytes))){
+        bool ok=!savePath.empty() && hal::readProfile(savePath,bytes);
+        if(ok && bytes.empty()){
+            ok=hal::readProfile(savePath.parent_path()/"profile.dat",bytes);
+            if(ok) ok=(bytes.empty() || profile.legacy(bytes)) && hal::writeProfile(savePath,profile.encode());
+        }else if(ok) ok=profile.decode(bytes);
+        if(!ok){
             std::fprintf(stderr,"Cannot load profile. Leaving existing file untouched.\n");
             savePath.clear();
         }

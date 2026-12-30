@@ -241,7 +241,7 @@ public:
         if(!dir) return {};
         std::string result(dir);
         SDL_free(dir);
-        return result+"profile.dat";
+        return result+"save.json";
     }
     void volume(int percent) override {
         if(!sound) return;

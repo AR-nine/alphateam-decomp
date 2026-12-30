@@ -17,6 +17,8 @@
 *.cache
 profile.dat
 profile.dat.tmp
+save.json
+save.json.tmp
 !/CMakeLists.txt
 !/requirements.txt
 !/docs/
