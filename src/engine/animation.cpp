@@ -6,6 +6,7 @@
 namespace engine {
 float Playback::sample(float start,float end) const {
     if(motion==Motion::Rest || end<=start) return start;
+    if(motion==Motion::Victory || motion==Motion::Opening) return std::min(end,start+tick*80.f);
     if(motion==Motion::Idle || motion==Motion::Fidget)
         return start+std::fmod(float(tick)*80.f,end-start);
     float fraction=motion==Motion::Run?float(tick%24)/24:std::min(1.f,tick/14.f);
@@ -29,6 +30,7 @@ static std::array<float,4> interpolate(const std::vector<Key>& keys,float t,bool
 }
 Matrix Track::sample(float time) const {
     auto p=interpolate(position,time,false);
+    if(rotation.empty()) return pose(p[0],p[1],p[2]);
     auto q=interpolate(rotation,time,true);
     return pose(p[0],p[1],p[2],2*std::acos(std::clamp(q[0],-1.f,1.f)),q[1],q[2],q[3]);
 }

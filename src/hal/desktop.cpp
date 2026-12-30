@@ -326,7 +326,8 @@ public:
                 if(key==SDLK_t) result.rotate=true;
                 if(key==SDLK_g) result.put=true;
                 if(key==SDLK_DELETE || key==SDLK_BACKSPACE) result.remove=true;
-                if(key==SDLK_c) result.cancel=true;
+                if(key==SDLK_c) result.director=true;
+                if(key==SDLK_BACKQUOTE) result.cancel=true;
                 if(event.key.keysym.sym==SDLK_PAGEUP) result.page=-1;
                 if(event.key.keysym.sym==SDLK_PAGEDOWN) result.page=1;
                 if(key==SDLK_ESCAPE) result.menu=true;

@@ -30,7 +30,7 @@ public:
     bool debug=false;
     int hot=-1;
     float cursorX=0,cursorY=0;
-    bool pad=false;
+    bool smart=true,pad=false;
     const Scene* scene=nullptr;
     void miniature(const Model&,Rect);
     static const char* resultButton(bool won,int j){

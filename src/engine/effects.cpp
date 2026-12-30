@@ -76,7 +76,7 @@ void Effects::update(const Mission& m,const Toolbox& box,const std::vector<Insta
             disc(o.x+9,o.y+7,floor+3,agent?72:58,0x080819,.82f);
         }
         if(particles && m.data().actors[i].active && !agent){
-            light(o.x,o.y,o.z+40,.52f);
+            light(o.x,o.y,o.z+40,.16f);
             for(int j=0;j<6;++j){
                 float f=std::fmod(t*1.6f+j*.17f,1.f);
                 disc(o.x+f*50*std::sin(j*5.f),o.y+f*40*std::cos(j*5.f),o.z+35+180*f*(1-f),9,0xffdd67,1-f,true);

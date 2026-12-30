@@ -116,7 +116,7 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
     chrome();
     for(int j=0;j<5;++j){
         auto r=control(j);
-        std::string key=j==0?(plan?"GO":"STOP"):j==1?"ROTATECCW":j==2?"NEXT_CAM":j==3?"ICAM":"MENU";
+        std::string key=j==0?(plan?"GO":"STOP"):j==1?"ROTATECCW":j==2?"NEXT_CAM":j==3?(smart?"SMARTCAMON":"SMARTCAMOFF"):"MENU";
         if(hot==j && assets.get("Etc.pac",(key+"_ROLL.TGA").c_str())) key+="_ROLL";
         picture(key+".TGA",r.x,r.y,r.w,r.h);
     }

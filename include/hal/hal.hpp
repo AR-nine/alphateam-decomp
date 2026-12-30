@@ -24,7 +24,7 @@ struct Input { bool quit,activate,reset,click; int dx,dy,zoom; float x,y; int pa
     std::array<unsigned char,512> keys{};
     Pad pad{};
     bool usingPad=false;
-    bool home=false; };
+    bool director=false,home=false; };
 struct IInput {
     virtual Input poll()=0;
     virtual ~IInput()=default;

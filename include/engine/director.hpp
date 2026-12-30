@@ -1,0 +1,112 @@
+#pragma once
+#include "orbit.hpp"
+#include "mission.hpp"
+namespace engine {
+struct Director {
+    bool automatic=true,active=false;
+    unsigned elapsed=0,intro=0,delay=0,agentId=0,closeStart=0;
+    Phase last=Phase::Planning;
+    Matrix shot{};
+    Vec follow,stage,facing;
+    bool staged=false;
+    bool ready()const{return !automatic || (delay && elapsed>=delay);}
+    void update(Orbit& orbit,const Mission& mission,const std::vector<Instance>& list,
+                const Scene& scene,bool skipIntro,const hal::Input& in){
+        auto phase=mission.state();
+        bool changed=last!=phase;
+        if(changed){elapsed=delay=0;last=phase;intro=180;}
+        ++elapsed;
+        active=staged=false;
+        if(!automatic) return;
+        if(orbit.agents.empty()){delay=1;return;}
+        agentId=orbit.agents[orbit.agent];
+        auto& agent=list[agentId];
+        Vec target{agent.x,agent.y,agent.z+32};
+        auto& bank=orbit.cameras;
+        auto set=[&](Vec eye,Vec direction,float fov){
+            shot=perspective(eye,direction,fov,bank.nearZ,bank.farZ);
+            active=true;
+        };
+        auto choose=[&](const char* tag,Vec subject,bool aim){
+            const Shot* best=nullptr;
+            float score=1e10f;
+            for(auto& s:bank.shots) if(s.tag==tag){
+                float d=(subject-s.eye).length();
+                if(d>bank.nearZ && d<score){best=&s;score=d;}
+            }
+            if(best) set(best->eye,aim?subject-best->eye:best->forward,best->fov);
+            return best!=nullptr;
+        };
+        if(phase==Phase::Planning){
+            if(skipIntro || in.click || in.zoom || in.orbit || in.tilt || in.held || in.turn ||
+               in.dx || in.dy || in.panX || in.panY || in.home || in.slot) intro=180;
+            if(++intro<110 && !bank.shots.empty()){
+                auto& first=bank.shots.front();
+                if(first.tag.empty() && first.forward.z>-.55f){
+                    float t=std::clamp((intro-55.f)/55.f,0.f,1.f);
+                    t=t*t*(3-2*t);
+                    set(first.eye*(1-t)+orbit.eye()*t,first.forward*(1-t)+orbit.forward()*t,first.fov);
+                }
+            }
+            return;
+        }
+        if(phase==Phase::Blocked){
+            delay=65;
+            if(!choose("ABORT_CAM",target,true)) choose("TEEVEE_CAM",target,false);
+            return;
+        }
+        auto id=mission.doorIndex();
+        bool door=id<list.size() && mission.data().actors[id].active;
+        Vec exit{};
+        unsigned age=0;
+        if(door){
+            auto& a=mission.data().actors[id];
+            exit={float(a.x),float(a.y),float(a.z+75)};
+            age=a.age;
+        }
+        if(phase==Phase::Complete){
+            auto m=scene.model(agent.kind);
+            unsigned length=m && m->victoryTicks?m->victoryTicks:120;
+            if(changed){
+                auto gate=door?scene.model(list[id].kind):nullptr;
+                unsigned opening=gate?gate->openingTicks:0;
+                closeStart=opening>age?opening-age:0;
+                delay=closeStart+length+75;
+            }
+            // Frame the celebration on the approach tile, clear of the
+            // threshold where the simulation has already retired the walker.
+            if(door){
+                float best=320;
+                for(auto& button:list) if(button.kind=="OG0019B" && button.visible){
+                    Vec start{button.x,button.y,button.z};
+                    if((start-exit).length()>400) continue;
+                    for(auto& o:list) if(o.kind=="U0179" && o.visible){
+                        Vec pos{o.x,o.y,o.z};
+                        float dist=(pos-start).length();
+                        if(dist>=best || std::abs(pos.z-start.z)>10 || dist<30) continue;
+                        best=dist;stage=pos;facing=(pos-start).unit();staged=true;
+                    }
+                }
+                if(staged) target=stage+Vec{0,0,32};
+            }
+            if((elapsed<closeStart || elapsed>closeStart+length) && door && choose("DOOR_CAM",exit,true)) return;
+            if(choose("REWARD_CAM",target,true)) return;
+            Vec look=staged?facing:poseDirection(agent);
+            Vec eye=orbit.safe(target,target+look*126+Vec{0,0,38});
+            set(eye,target-eye,52);
+            return;
+        }
+        if(door && age<100 && choose("DOOR_CAM",exit,true)) return;
+        if(changed || in.cycle || (follow-target).length()>350) follow=target;
+        follow=follow*.83f+target*.17f;
+        if(agent.kind=="T0001" && choose("TEEVEE_CAM",follow,true)) return;
+        if(agent.playback.motion==Motion::Press && choose("fixed_pan",follow,true)) return;
+        Vec eye=orbit.safe(follow,follow-orbit.forward()*std::clamp(orbit.radius/orbit.zoom,185.f,345.f));
+        set(eye,follow-eye,orbit.fov);
+    }
+    static Vec poseDirection(const Instance& a){
+        auto m=a.matrix();
+        return {-m[4],-m[5],0};
+    }
+};
+}

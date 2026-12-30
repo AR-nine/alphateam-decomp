@@ -1,4 +1,4 @@
-#include "engine/orbit.hpp"
+#include "engine/director.hpp"
 #include "engine/gamepad.hpp"
 #include "engine/hq.hpp"
 #include "engine/hud.hpp"
@@ -14,7 +14,8 @@
 #include <thread>
 
 int main(int argc,char** argv) try {
-    const bool smoke=argc>1 && std::strcmp(argv[1],"--smoke")==0;
+    const bool shots=argc>1 && std::strcmp(argv[1],"--shots")==0;
+    const bool smoke=shots || (argc>1 && std::strcmp(argv[1],"--smoke")==0);
     bool showcase=argc>1 && std::strcmp(argv[1],"--showcase")==0;
     bool playback=argc>1 && std::strcmp(argv[1],"--intro-play")==0;
     bool preview=playback || (argc>1 && std::strcmp(argv[1],"--intro-test")==0);
@@ -251,6 +252,7 @@ int main(int argc,char** argv) try {
         engine::Gamepad gamepad;
         engine::Settings settings;
         engine::Remap remap;
+        engine::Director director;
         engine::Orbit orbit(world,objects,toolbox.platforms(),&scene);
         engine::Menu menu(levels);
         if(hud) menu.layout=&hud->layout;
@@ -262,7 +264,8 @@ int main(int argc,char** argv) try {
             auto status="LEGO Alpha Team - "+engine::Catalog::utf8(hud->catalog.mission(levelName,profile.russian));
             if(status!=lastTitle){host->title(status.c_str());lastTitle=status;}
             hud->debug=debug;
-            auto view=orbit.view();
+            hud->smart=director.automatic;
+            auto view=director.active?director.shot:orbit.view();
             fx.shadows=profile.options.v[hal::Shadows];
             fx.particles=profile.options.v[hal::Particles];
             if(enhanced) fx.update(*mission,toolbox,objects,scene);
@@ -276,6 +279,11 @@ int main(int argc,char** argv) try {
                 const auto& obj=objects[i];
                 bool selected=toolbox.selected>=0 && mission->inventory()[toolbox.selected]==i;
                 auto playback=obj.playback;
+                if(director.automatic && mission->state()==engine::Phase::Complete && director.agentId==i && director.elapsed>=director.closeStart){
+                    auto m=scene.model(obj.kind);
+                    if(m && m->victoryTicks) playback={engine::Motion::Victory,director.elapsed-director.closeStart};
+                    else playback={engine::Motion::Fidget,director.elapsed};
+                }
                 if(levels[current]=="MM.PUZ" && obj.kind[0]=='T'){
                     // HQ has no simulation ticks. Stagger the idle gestures.
                     unsigned ticks=showcase?showcaseTick:unsigned(std::chrono::duration<double>(Clock::now()-menuStart).count()*60);
@@ -283,7 +291,12 @@ int main(int argc,char** argv) try {
                     playback=local<330?engine::Playback{engine::Motion::Idle,local}:
                                        engine::Playback{engine::Motion::Fidget,local-330};
                 }
-                if(obj.visible) scene.draw(obj.kind,obj.matrix(),selected || (scene.hover==0 && obj.kind=="T0011") || (scene.hover==1 && obj.kind=="T0001")?1.f:world.actors[i].active?.7f:0,playback);
+                auto transform=obj.matrix();
+                if(director.staged && director.agentId==i){
+                    auto p=director.stage,d=director.facing;
+                    transform=engine::pose(p.x,p.y,p.z,std::atan2(d.x,-d.y));
+                }
+                if(obj.visible) scene.draw(obj.kind,transform,selected || (scene.hover==0 && obj.kind=="T0011") || (scene.hover==1 && obj.kind=="T0001")?1.f:world.actors[i].active && !world.actors[i].goal?.25f:0,playback);
             }
             if(enhanced) host->effects(fx.triangles);
             host->scaleOverlay(false);
@@ -329,7 +342,8 @@ int main(int argc,char** argv) try {
             fadeOut();panel.show(screen);
         };
 
-        while(!automatic || world.ticks<300){
+        while(!automatic || world.ticks<(shots?800u:300u)){
+            hal::Input frameInput{};
             if(host){
                 auto input=host->poll();
                 if(padPreview){
@@ -374,14 +388,20 @@ int main(int argc,char** argv) try {
                         case 0:input.activate=true;break;
                         case 1:input.reset=true;break;
                         case 2:if(mission->state()==engine::Phase::Running) input.cycle=1;break;
-                        case 3:input.home=true;break;
+                        case 3:input.director=true;break;
                         case 4:input.menu=true;break;
                         }
                     }
                 }
+                if(input.director){
+                    director.automatic=!director.automatic;
+                    director.intro=180;
+                    director.active=false;
+                    orbit.tracking=false;
+                }
                 if(input.debug) debug=!debug;
                 if(input.mute){muted=!muted;persist();}
-                if(!automatic && !tour && !menu.open && panel.screen==Screen::Game &&
+                if(!automatic && !tour && !menu.open && panel.screen==Screen::Game && director.ready() &&
                    (mission->state()==engine::Phase::Complete || mission->state()==engine::Phase::Blocked)){
                     panel.show(mission->state()==engine::Phase::Complete?Screen::Victory:Screen::Failure);
                     pauseStart=Clock::now();
@@ -551,7 +571,7 @@ int main(int argc,char** argv) try {
                         auto action=input;
                         if(!overRack && worldY<=-.70555f) action.click=action.remove=action.rotate=false;
                         int previous=toolbox.selected;
-                        toolbox.handle(action,orbit.view());
+                        toolbox.handle(action,director.active?director.shot:orbit.view());
                         if(previous!=toolbox.selected && toolbox.selected>=0) hud->cue(*host,"MouseSelectSound");
                         rejected=toolbox.invalid && (input.click || input.put);
                     }
@@ -560,17 +580,19 @@ int main(int argc,char** argv) try {
                         else mission->reset();
                     }
                 }
+                frameInput=input;
                 auto previewInput=input;
                 if(overRack){input.x=worldX;input.y=worldY;}
-                orbit.step(input,objects,mission->state()==engine::Phase::Running);
+                orbit.step(input,objects,director.automatic && mission->state()==engine::Phase::Running);
                 int lastHover=toolbox.hover;
-                toolbox.preview(previewInput,orbit.view());
+                toolbox.preview(previewInput,director.active?director.shot:orbit.view());
                 if(toolbox.hover>=0 && toolbox.hover!=lastHover) hud->cue(*host,"ButtonOverSound");
                 hud->cursorX=input.x;hud->cursorY=input.y;
             }
             {
                 const auto before=mission->state();
                 mission->tick();
+                if(host) director.update(orbit,*mission,objects,scene,tour,frameInput);
                 if(!savePath.empty() && before==engine::Phase::Running &&
                    mission->state()==engine::Phase::Complete && profile.award(levelName)) persist();
                 for(unsigned i=0;i<samples.size();++i){
@@ -616,6 +638,10 @@ int main(int argc,char** argv) try {
                 if(tour && !visited && world.ticks==2) host->capture("planning.bmp");
                 if(smoke && world.ticks==1) host->capture("frame.bmp");
                 if(smoke && world.ticks==54) host->capture("run.bmp");
+                if(shots && mission->state()==engine::Phase::Complete){
+                    if(director.elapsed==director.closeStart+32) host->capture("victory-shot.bmp");
+                    if(director.ready()){host->capture("opened.bmp");return 0;}
+                }
                 if(smoke && world.ticks==270) host->capture("finish.bmp");
                 present();
                 if(tour && world.ticks==5){

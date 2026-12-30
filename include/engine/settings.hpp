@@ -89,7 +89,7 @@ struct Remap {
                 v=raw.keys[b] || raw.scan==b;
                 if(raw.scan==b){
                     i.activate=i.remove=i.rotate=i.link=i.reverse=i.reset=i.menu=i.put=i.cancel=false;
-                    i.home=i.mute=i.debug=i.all=false;
+                    i.director=i.home=i.mute=i.debug=i.all=false;
                     i.page=i.slot=i.cycle=i.turn=0;
                 }
                 if(v) i.dx=i.dy=i.held=0;

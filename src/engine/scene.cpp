@@ -171,13 +171,37 @@ struct Graph {
         std::string_view data(reinterpret_cast<const char*>(r.data.data),r.data.size);
         for(auto [motion,name]:{std::pair{Motion::Run,"running"},std::pair{Motion::Press,"lever_pulla"},
                                 std::pair{Motion::Idle,"at_rest"},std::pair{Motion::Fidget,"fidget_a"},
-                                std::pair{Motion::Fidget,"fidget"}}){
+                                std::pair{Motion::Fidget,"fidget"},std::pair{Motion::Victory,"victory"},std::pair{Motion::Opening,"opening"}}){
             if(clips.count(motion)) continue;
             auto len=std::strlen(name);
             auto at=data.find(name);
             while(at!=data.npos && (at<4 || r.u(at-4)!=len)) at=data.find(name,at+1);
             if(at==data.npos || at+len+8>data.size()) continue;
             clips[motion]={4800*r.f(at+len),4800*r.f(at+len+4)};
+        }
+        // Mechanical FIN nodes can have standalone position keys with a
+        // nonzero first timestamp. Match their initial local translation.
+        if(clips.count(Motion::Opening)){
+            for(size_t i=0;i+40<=data.size();++i){
+                unsigned count=r.u(i),kind=r.u(i+4);
+                if(count<2 || count>512 || (kind!=1 && kind!=2)) continue;
+                size_t stride=kind==1?16:64;
+                if(i+8+count*stride>data.size() || r.u(i+8)>0x49000000) continue;
+                for(auto& pair:nodes){
+                    auto& node=pair.second;
+                    if(node.type!="Ni3dsAnimationNode") continue;
+                    auto p=node.start+13+r.u(node.start+4);
+                    if(std::memcmp(r.at(p,12),r.at(i+12,12),12)) continue;
+                    Track t;
+                    for(unsigned k=0;k<count;++k){
+                        auto j=i+8+k*stride;
+                        float stamp=r.f(j);
+                        if(!std::isfinite(stamp) || stamp>1e6f || (k && stamp<=t.position.back().time)) break;
+                        t.position.push_back({stamp,{r.f(j+4),r.f(j+8),r.f(j+12),0}});
+                    }
+                    if(t.position.size()==count) tracks.emplace(p,std::move(t));
+                }
+            }
         }
         if(!clips.count(Motion::Run) && !clips.count(Motion::Idle)) return;
         // Match type-2 rotation and type-1 position arrays by local bind offset.
@@ -223,7 +247,14 @@ struct Graph {
     Matrix local(size_t p) const {
         if(time>=0){
             auto track=tracks.find(p);
-            if(track!=tracks.end()) return track->second.sample(time);
+            if(track!=tracks.end()){
+                auto m=track->second.sample(time);
+                if(!track->second.rotation.empty()) return m;
+                auto bind=pose();
+                for(int i=0;i<3;++i) for(int j=0;j<3;++j)
+                    bind[i+4*j]=r.f(p+12+4*(i*3+j))*r.f(p+48);
+                return multiply(m,bind);
+            }
         }
         Matrix m=pose(r.f(p),r.f(p+4),r.f(p+8));
         float scale=r.f(p+48);
@@ -364,6 +395,14 @@ Model parseModel(Bytes b){
     for(auto id:graph->meshes) graph->append(model,id);
     graph->readAnimation();
     if(!graph->tracks.empty()){
+        auto duration=[&](Motion motion){
+            auto it=graph->clips.find(motion);
+            if(it==graph->clips.end()) return 0u;
+            float ticks=(it->second.second-it->second.first)/80;
+            return ticks>0 && ticks<1800?unsigned(std::round(ticks)):0u;
+        };
+        model.openingTicks=duration(Motion::Opening);
+        model.victoryTicks=duration(Motion::Victory);
         std::printf("animation tracks=%zu clips=%zu\n",graph->tracks.size(),graph->clips.size());
         model.animate=[graph](Model& out,Playback playback){
             auto clip=graph->clips.find(playback.motion);

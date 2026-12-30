@@ -1023,6 +1023,11 @@ void Mission::tick(){
                 phase=Phase::Complete;emit(Cue::Victory);return;
             }
             if(!a.age) emit(Cue::Door);
+            auto model=scene?scene->model(kind):nullptr;
+            if(model && model->openingTicks){
+                objects[i].playback={Motion::Opening,a.age};
+                continue;
+            }
             float t=std::min(1.f,(a.age+1)/30.f);
             objects[i].z=layout[i].z+180*t*t*(3-2*t);
         }
