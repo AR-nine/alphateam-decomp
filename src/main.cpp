@@ -19,7 +19,8 @@ int main(int argc,char** argv) try {
     bool headless=argc>1 && std::strcmp(argv[1],"--headless")==0;
     bool audit=argc>1 && std::strcmp(argv[1],"--audit")==0;
     bool full=argc>1 && std::strcmp(argv[1],"--gl-audit")==0;
-    bool tour=full || (argc>1 && std::strcmp(argv[1],"--tour")==0);
+    bool checkWorld=argc>1 && std::strcmp(argv[1],"--check-world")==0;
+    bool tour=checkWorld || full || (argc>1 && std::strcmp(argv[1],"--tour")==0);
     headless|=audit;
     int first=(showcase || preview || headless || smoke || audit || tour)?2:1;
     auto upper=[](std::string text){
@@ -455,6 +456,18 @@ int main(int argc,char** argv) try {
                     menu.filter(0,current);
                     hud->menu(menu,muted);
                     host->capture("menu.bmp");
+                }
+                if(checkWorld && world.ticks==2){
+                    // The central half of these fixtures contains platforms at
+                    // gameplay depth. Sky, HUD and clear pixels must not count.
+                    auto v=orbit.view();
+                    for(float value:v) if(!std::isfinite(value)) return 3;
+                    float center=.5f*(1+v[14]);
+                    float fraction=host->depthCoverage(center-.04f,center+.04f);
+                    std::printf("world coverage %s = %.4f, camera %.4f %.4f %.4f\n",
+                                levelName,fraction,v[0],v[12],v[13]);
+                    host->capture((std::string(levelName)+".bmp").c_str());
+                    return fraction>.05f?0:3;
                 }
                 if(tour && !visited && world.ticks==2) host->capture("planning.bmp");
                 if(smoke && world.ticks==1) host->capture("frame.bmp");

@@ -55,6 +55,7 @@ layout(location=2) in vec2 texCoord;
 layout(location=3) in vec2 lmCoord;
 layout(location=4) in vec4 tint;
 uniform mat4 camera,model;
+uniform int surface;
 uniform int hud;
 out vec2 uv,lm;
 out vec4 shade;
@@ -65,6 +66,7 @@ void main(){
     vec4 world=model*vec4(position,1);
     pos=world.xyz;
     gl_Position=camera*world;
+    if(surface==4) gl_Position.z=gl_Position.w;
     vec3 n=normalize(mat3(transpose(inverse(model)))*normal);
     float diffuse=max(dot(n,normalize(vec3(-0.4,-0.5,0.85))),0.0);
     shade=vec4(tint.rgb*(0.72+0.64*diffuse),tint.a);
@@ -382,7 +384,7 @@ public:
     }
     void surface(int type) override {
         proc<void,int,int>("glUniform1i")(gl->material,type);
-        glDepthMask(type==3?GL_FALSE:GL_TRUE);
+        glDepthMask(type==3 || type==4?GL_FALSE:GL_TRUE);
     }
     void effects(const std::vector<Vertex>& vertices) override {stream(0,vertices,true);}
     void overlay(unsigned texture,const std::vector<Vertex>& vertices) override {stream(texture,vertices,false);}
@@ -394,7 +396,8 @@ public:
             update(gl->stream,vertices);
         }
         auto uniform=proc<void,int,int>("glUniform1i");
-        if(world) glDepthMask(GL_FALSE); else glDisable(GL_DEPTH_TEST);
+        glDepthMask(GL_FALSE);
+        if(!world) glDisable(GL_DEPTH_TEST);
         if(texture){
             gl->active(GL_TEXTURE0);
             glBindTexture(GL_TEXTURE_2D,texture);
@@ -411,6 +414,14 @@ public:
         SDL_GL_GetDrawableSize(window,&w,&h);
         int vw=std::min(w,h*8/5),vh=std::min(h,w*5/8);
         glViewport((w-vw)/2,(h-vh)/2,vw,vh);
+        // Depth clears respect the write mask. Start each frame from the
+        // opaque pass state even after a movie, HUD or transparent draw.
+        proc<void,U>("glUseProgram")(gl->program);
+        proc<void,int,int>("glUniform1i")(gl->ui,0);
+        surface(0);
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LEQUAL);
+        glDisable(GL_CULL_FACE);
         glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         gl->matrix(gl->camera,1,GL_FALSE,view.data());
     }
@@ -420,6 +431,15 @@ public:
     void present() override {
         if(auto error=glGetError()) throw std::runtime_error("OpenGL error "+std::to_string(error));
         SDL_GL_SwapWindow(window);
+    }
+    float depthCoverage(float low,float high) const override {
+        GLint rect[4];
+        glGetIntegerv(GL_VIEWPORT,rect);
+        int w=rect[2]/2,h=rect[3]/2;
+        if(!w || !h) return 0;
+        std::vector<float> depth(size_t(w)*h);
+        glReadPixels(rect[0]+w/2,rect[1]+h/2,w,h,GL_DEPTH_COMPONENT,GL_FLOAT,depth.data());
+        return float(std::count_if(depth.begin(),depth.end(),[=](float z){return z>=low && z<=high;}))/depth.size();
     }
     void capture(const char* path) override {
         int w,h;

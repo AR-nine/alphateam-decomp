@@ -403,7 +403,10 @@ void Scene::draw(const std::string& name,const Matrix& model,float glow,Playback
     }
     for(auto& entry:asset.batches){
         auto& tex=entry.first.first;
-        int mode=tex.find("LAVA")!=tex.npos?2:tex.find("WATER")!=tex.npos?1:
+        // The training FINs embed a star shell around the playfield.
+        // Its camera-facing hemisphere is closer than every playable mesh.
+        bool sky=tex=="STARFIELD.TGA" || tex=="CYGNUSLOOP.TGA";
+        int mode=sky?4:tex.find("LAVA")!=tex.npos?2:tex.find("WATER")!=tex.npos?1:
             (tex=="CLOUDS2.TGA" || tex=="WINDOW.TGA")?3:0;
         if(mode) renderer->surface(mode);
         auto& b=entry.second;

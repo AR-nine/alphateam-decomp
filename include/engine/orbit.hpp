@@ -5,6 +5,8 @@
 namespace engine {
 // Orthographic camera. All input deltas are in viewport coordinates at 60 Hz.
 struct Orbit {
+    const bool training;
+    float nearOffset=0;
     float yaw=-.185f,pitch=.762f,zoom=1,x=0,y=0;
     float targetYaw=yaw,targetPitch=pitch,targetZoom=1,vx=0,vy=0,ax=0,ay=0;
     int held=0,agent=0;
@@ -14,8 +16,9 @@ struct Orbit {
         float w=zoom/980,h=w*1.6f,s=std::sin(pitch),c=std::cos(pitch);
         return multiply({w,0,0,0, 0,h*s,c/8192,0, 0,h*c,-s/8192,0, 0,0,0,1},pose(0,0,0,yaw));
     }
-    Matrix view() const {auto v=basis();v[12]=x;v[13]=y;return v;}
-    Orbit(const World& world,const std::vector<Instance>& list){
+    Matrix view() const {auto v=basis();v[12]=x;v[13]=y;v[14]=nearOffset;return v;}
+    Orbit(const World& world,const std::vector<Instance>& list)
+        : training(world.training!=0){
         for(unsigned i=0;i<list.size();++i){
             auto& o=list[i];
             if(o.visible && o.kind.size()==5 && o.kind.find("T001")==0){
@@ -48,15 +51,20 @@ struct Orbit {
             float q=(previous[1]*x-previous[0]*y)/det;
             x=-v[0]*u-v[4]*q;y=-v[1]*u-v[5]*q;
         }
+        float nearest=0;
         float l=1e9f,r=-l,b=l,t=r;
         for(auto& o:list){
             if(!o.visible || o.kind.empty() || o.kind[0]=='E' || o.kind[0]=='B') continue;
+            nearest=std::min(nearest,v[2]*o.x+v[6]*o.y+v[10]*o.z);
             float u=(v[0]*o.x+v[4]*o.y)/zoom;
             float q=(v[1]*o.x+v[5]*o.y+v[9]*o.z)/zoom;
             l=std::min(l,u);r=std::max(r,u);b=std::min(b,q);t=std::max(t,q);
         }
+        // Keep the station trusses between the eye and the playfield out of
+        // the training view. Leave space for jumps above the closest actor.
+        nearOffset=training?-1.f-nearest+256.f/8192:0;
         if(r<l) l=r=b=t=0;
-        float overview=1.38f/std::max(1.26f,std::max(r-l,t-b));
+        float overview=1.38f/std::max(training?.72f:1.26f,std::max(r-l,t-b));
         if(fit) targetZoom=overview;
         if(tracking) targetZoom=std::max(.85f,overview*1.4f);
         if(in.zoom){ax=in.x;ay=in.y;targetZoom*=std::exp(.18f*in.zoom);}
