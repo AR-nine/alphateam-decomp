@@ -982,10 +982,17 @@ void Mission::advance(Walker& w){
 void Mission::explode(unsigned index){
     emit(Cue::Explode);
     const auto& center=objects[index];
-    bursts.push_back({center.x,center.y,center.z+42,world.ticks});
+    auto ignite=[&](unsigned id,bool primary){
+        const auto& o=objects[id];
+        auto model=scene?scene->model(o.kind):nullptr;
+        unsigned duration=model && model->explosionTicks>=12?model->explosionTicks:48;
+        bursts.push_back({o.x,o.y,o.z+(primary?42.f:30.f),world.ticks,duration,id,primary});
+    };
+    ignite(index,true);
     for(unsigned i=0;i<world.count;++i){
         auto& b=objects[i];
         if(!breakable(b.kind) || std::abs(b.z-center.z)>100 || std::hypot(b.x-center.x,b.y-center.y)>155) continue;
+        if(i!=index && b.visible) ignite(i,false);
         b.visible=false;
         world.actors[i].pending=true;
     }
@@ -1058,7 +1065,7 @@ void Mission::mechanisms(){
             roll(charge.id,true);
         }else{
             remote[charge.hit]=true;
-            explode(charge.id);src.visible=false;emit(Cue::Explode);
+            explode(charge.id);src.visible=false;
         }
     }
     for(unsigned i=0;i<world.count;++i){
@@ -1149,6 +1156,9 @@ void Mission::simulate(){
             auto& o=objects[i];
             if(!o.visible || std::abs(o.z-p.z)>50 || std::hypot(o.x-p.x,o.y-p.y)>21) continue;
             if(breakable(o.kind)){
+                // While riding, the charge owns the impact. Do not detonate
+                // the same obstacle early with the rider's contact radius.
+                if(w.carrier<world.count && layout[w.carrier].kind=="U0057") continue;
                 if(a.kind=="T0013"){explode(i);continue;}
                 if(++w.obstructed<120){moving=true;break;}
                 collide(w);
@@ -1183,9 +1193,6 @@ void Mission::simulate(){
     if(!moving && phase==Phase::Running){phase=Phase::Blocked;emit(Cue::Fail);}
 }
 void Mission::tick(){
-    bursts.erase(std::remove_if(bursts.begin(),bursts.end(),[&](const Burst& b){
-        return world.ticks-b.tick>=48;
-    }),bursts.end());
     for(auto& impact:impacts){
         if(impact.remaining && !--impact.remaining){
             if(breakable(layout[impact.target].kind)) explode(impact.target);
@@ -1193,6 +1200,9 @@ void Mission::tick(){
         }
     }
     world.tick();
+    bursts.erase(std::remove_if(bursts.begin(),bursts.end(),[&](const Burst& b){
+        return world.ticks-b.tick>=b.duration;
+    }),bursts.end());
     for(unsigned i=0;i<world.count;++i){
         auto& a=world.actors[i];
         if(a.solver || a.mobile || objects[i].kind[0]=='T') objects[i].playback={};

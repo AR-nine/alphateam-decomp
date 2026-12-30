@@ -161,7 +161,17 @@ struct Director {
         if(agent.playback.motion==Motion::Press && choose("fixed_pan",follow,true)) return;
         if(choose("Intelligent",follow,true)) return;
         Vec eye=orbit.safe(follow,follow-orbit.forward()*std::clamp(orbit.radius/orbit.zoom,185.f,345.f));
-        set(eye,follow-eye,orbit.fov);
+        Vec aim=follow;
+        // Keep a nearby detonation in the automatic shot as the rider jumps off.
+        for(auto& burst:mission.explosions()){
+            if(!burst.primary) continue;
+            float age=float(mission.data().ticks-burst.tick);
+            Vec origin{burst.x,burst.y,burst.z};
+            if(age>=36 || (origin-follow).length()>330) continue;
+            aim=follow+(origin-follow)*(.48f*std::min(1.f,(36-age)/18));
+            break;
+        }
+        set(eye,aim-eye,orbit.fov);
     }
     static Vec poseDirection(const Instance& a){
         auto m=a.matrix();

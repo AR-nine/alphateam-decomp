@@ -72,7 +72,12 @@ class Mission {
     void aim(Walker&,unsigned);
     struct Impact {unsigned target,remaining;};
     std::vector<Impact> impacts;
-    struct Burst {float x,y,z;unsigned tick;};
+    struct Burst {
+        float x,y,z;
+        unsigned tick,duration,source;
+        bool primary;
+        unsigned frame(unsigned now,unsigned count) const {return (now-tick)*count/duration;}
+    };
     std::vector<Burst> bursts;
     void launch(unsigned);
     void laser(unsigned);

@@ -16,10 +16,11 @@
 
 int main(int argc,char** argv) try {
     const bool reel=argc>1 && std::strcmp(argv[1],"--reel-test")==0;
+    const bool blastTest=argc>1 && std::strcmp(argv[1],"--blast-test")==0;
     const bool impactTest=argc>1 && std::strcmp(argv[1],"--impact-test")==0;
     const bool fallTest=impactTest || (argc>1 && std::strcmp(argv[1],"--fall-test")==0);
     const bool shots=argc>1 && std::strcmp(argv[1],"--shots")==0;
-    const bool smoke=reel || fallTest || shots || (argc>1 && std::strcmp(argv[1],"--smoke")==0);
+    const bool smoke=blastTest || reel || fallTest || shots || (argc>1 && std::strcmp(argv[1],"--smoke")==0);
     bool showcase=argc>1 && std::strcmp(argv[1],"--showcase")==0;
     bool playback=argc>1 && std::strcmp(argv[1],"--intro-play")==0;
     bool preview=playback || (argc>1 && std::strcmp(argv[1],"--intro-test")==0);
@@ -362,8 +363,12 @@ int main(int argc,char** argv) try {
             }
             if(enhanced){
                 host->effects(fx.triangles);
-                fx.render(*host,resources,view,*mission);
+                fx.render(*host,resources,view,*mission,scene);
                 if(!fx.coronas.empty()) host->sprites(fx.blue,fx.coronas);
+            }
+            if(!enhanced && !mission->explosions().empty()){
+                fx.particles=false;
+                fx.render(*host,resources,view,*mission,scene);
             }
             if(cinematic) return;
             host->scaleOverlay(false);
@@ -1006,6 +1011,16 @@ int main(int argc,char** argv) try {
                         std::printf("fall sequence complete at %u\n",world.ticks);
                         return 0;
                     }
+                }
+                if(blastTest && !mission->explosions().empty()){
+                    const auto& b=mission->explosions().front();
+                    auto age=world.ticks-b.tick;
+                    if(age==0 || age==10 || age==24 || age==40)
+                        host->capture(("blast-"+std::to_string(age)+".bmp").c_str());
+                }
+                if(blastTest && world.ticks==200){
+                    std::printf("blast frames=%u\n",fx.explosionFrames);
+                    return fx.explosionFrames==4095 && mission->explosions().empty()?0:3;
                 }
                 if(smoke && !fallTest && world.ticks==1) host->capture("frame.bmp");
                 if(smoke && !fallTest && world.ticks==54) host->capture("run.bmp");

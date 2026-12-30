@@ -76,7 +76,7 @@ struct Model {
     std::map<std::pair<std::string,std::string>,Batch> batches;
     unsigned shapes=0;
     std::function<void(Model&,Playback)> animate;
-    unsigned fallTicks=0,openingTicks=0,victoryTicks=0;
+    unsigned explosionTicks=0,fallTicks=0,openingTicks=0,victoryTicks=0;
     std::map<Motion,std::string> voices;
     Playback previous;
 };

@@ -41,8 +41,8 @@ void Effects::update(const Mission& m,const Toolbox& box,const std::vector<Insta
         }
     };
     for(auto& burst:m.explosions()){
-        float age=(m.data().ticks-burst.tick)/48.f;
-        light(burst.x,burst.y,burst.z,1.8f*(1-age));
+        float age=(m.data().ticks-burst.tick)/float(burst.duration);
+        light(burst.x,burst.y,burst.z,(burst.primary?1.4f:.13f)*(1-age));
     }
     for(auto& r:m.rays()){
         float z=r[4]+48;
@@ -106,8 +106,7 @@ void Effects::update(const Mission& m,const Toolbox& box,const std::vector<Insta
         }
     }
 }
-void Effects::render(hal::IRenderer& renderer,Resources assets,const Matrix& view,const Mission& m){
-    if(!particles) return;
+void Effects::render(hal::IRenderer& renderer,Resources assets,const Matrix& view,const Mission& m,const Scene& scene){
     auto sprite=[&](std::string key,float x,float y,float z,float size){
         auto it=sprites.find(key);
         if(it==sprites.end()){
@@ -115,7 +114,7 @@ void Effects::render(hal::IRenderer& renderer,Resources assets,const Matrix& vie
             unsigned id=b?renderer.texture(hal::decodeTga(b)):0;
             it=sprites.emplace(key,id).first;
         }
-        if(!it->second) return;
+        if(!it->second) return false;
         std::vector<Vertex> quad;
         float rx=size/std::max(.001f,std::hypot(view[0],view[4],view[8]));
         float ry=size/std::max(.001f,std::hypot(view[1],view[5],view[9]));
@@ -125,11 +124,31 @@ void Effects::render(hal::IRenderer& renderer,Resources assets,const Matrix& vie
             quad.push_back({x+offset(0),y+offset(4),z+offset(8),0,0,1,u,v,0,0,1,1,1,1});
         }
         renderer.sprites(it->second,quad);
+        return true;
     };
     for(auto& burst:m.explosions()){
-        unsigned frame=(m.data().ticks-burst.tick)/3;
-        if(frame<16) sprite("EXPLODE"+std::to_string(10000+frame).substr(1)+".TGA",burst.x,burst.y,burst.z,85);
+        unsigned now=m.data().ticks;
+        float age=float(now-burst.tick)/burst.duration;
+        if(age>=1) continue;
+        auto& actor=m.data().actors[burst.source];
+        auto model=scene.model(std::string(reinterpret_cast<const char*>(actor.kind.data),actor.kind.size));
+        bool drawn=false;
+        if(model){
+            auto flip=model->flips.find("EXC001.TGA");
+            if(flip!=model->flips.end()){
+                auto& names=flip->second.names;
+                auto frame=burst.frame(now,unsigned(names.size()));
+                drawn=sprite(names[frame],burst.x,burst.y,burst.z+age*42,
+                             (burst.primary?72.f:30.f)*(1+.42f*age));
+                if(drawn && burst.primary && frame<12) explosionFrames|=1u<<frame;
+            }
+        }
+        if(!drawn || (particles && burst.primary)){
+            auto key="EXPLODE"+std::to_string(10000+burst.frame(now,16)).substr(1)+".TGA";
+            sprite(key,burst.x,burst.y,burst.z+age*25,burst.primary?85:44);
+        }
     }
+    if(!particles) return;
     for(auto& ray:m.rays()){
         sprite("LASERBALL_0"+std::to_string(1+m.data().ticks/4%6)+".TGA",ray[0],ray[1],ray[4]+48,34);
         sprite("LAZERFLARE.TGA",ray[2],ray[3],ray[4]+48,43);

@@ -76,7 +76,17 @@ int main(){
         "OG0019B;button;0;-120;0;0;0;0;1;S;Activate;door;\n"
         "OG0019A;exit;0;-180;0;0;0;0;1;S;Goal;x;S;Tagname;door;\n");
     pad.run();
-    for(int i=0;i<160;++i) pad.tick();
+    unsigned frames=0;
+    for(int i=0;i<160;++i){
+        pad.tick();
+        for(auto& b:pad.explosions()){
+            CHECK(!actors[b.source].visible);
+            CHECK(b.source==(b.primary?1u:3u));
+            CHECK(b.y==-60);
+            frames|=1u<<b.frame(world.ticks,12);
+        }
+    }
+    CHECK(frames==4095 && pad.explosions().empty());
     CHECK(pad.state()==Phase::Complete && !actors[3].visible);
     auto objective=load(
         "T0011;a;0;0;0;0;0;0;1;S;Solver;x;\n"

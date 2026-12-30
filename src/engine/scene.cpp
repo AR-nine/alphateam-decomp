@@ -181,7 +181,8 @@ struct Graph {
                                 std::pair{Motion::Gadget,"u0004_jumping"},std::pair{Motion::Gadget,"u0186_activated"},
                                 std::pair{Motion::Gadget,"u0057_activated"},std::pair{Motion::Gadget,"u0201_activated"},
                                 std::pair{Motion::Gadget,"u0022_fuse_lit"},std::pair{Motion::Gadget,"u0165_ropecut"},std::pair{Motion::Run,"running"},std::pair{Motion::Press,"lever_pulla"},
-                                std::pair{Motion::Speak,"speak"},std::pair{Motion::Defeat,"lose"},
+                                std::pair{Motion::Explosion,"explodingb"},std::pair{Motion::Explosion,"exploding"},
+                                std::pair{Motion::Explosion,"exploding2"},std::pair{Motion::Speak,"speak"},std::pair{Motion::Defeat,"lose"},
                                 std::pair{Motion::Walk,"walking"},std::pair{Motion::Idle,"at_rest"},std::pair{Motion::Fidget,"fidget_a"},
                                 std::pair{Motion::Fidget,"fidget"},std::pair{Motion::Victory,"victory"},std::pair{Motion::Opening,"opening"}}){
             if(clips.count(motion)) continue;
@@ -441,13 +442,14 @@ Model parseModel(Bytes b){
         }
     }
     graph->readAnimation();
+    auto duration=[&](Motion motion){
+        auto it=graph->clips.find(motion);
+        if(it==graph->clips.end()) return 0u;
+        float ticks=(it->second.second-it->second.first)/80;
+        return ticks>0 && ticks<1800?unsigned(std::round(ticks)):0u;
+    };
+    model.explosionTicks=duration(Motion::Explosion);
     if(!graph->tracks.empty()){
-        auto duration=[&](Motion motion){
-            auto it=graph->clips.find(motion);
-            if(it==graph->clips.end()) return 0u;
-            float ticks=(it->second.second-it->second.first)/80;
-            return ticks>0 && ticks<1800?unsigned(std::round(ticks)):0u;
-        };
         model.voices=graph->voices;
         model.fallTicks=duration(Motion::Fall);
         model.openingTicks=duration(Motion::Opening);
@@ -533,6 +535,8 @@ void Scene::draw(const std::string& name,const Matrix& model,float glow,Playback
         auto& tex=entry.first.first;
         bool leaves=tex=="VINE128.TGA";
         if(leaves!=(pass==1)) continue;
+        // Explosion planes belong to the destruction event, not the idle mesh.
+        if(tex=="EXC001.TGA") continue;
         if(tex=="CRN03.TGA" && asset.openingTicks && playback.motion!=Motion::Opening) continue;
         // The training FINs embed a star shell around the playfield.
         // Its camera-facing hemisphere is closer than every playable mesh.
