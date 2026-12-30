@@ -663,7 +663,9 @@ int main(int argc,char** argv) try {
                 if(shots && world.ticks==95) host->capture("simulation.bmp");
                 if(shots && mission->state()==engine::Phase::Complete){
                     if(director.elapsed==director.closeStart+32) host->capture("victory-shot.bmp");
-                    if(director.ready()){host->capture("opened.bmp");return 0;}
+                    if(director.ready()){host->capture("opened.bmp");
+                        std::printf("directed sequence complete at %u\n",world.ticks);
+                        return 0;}
                 }
                 if(smoke && world.ticks==270) host->capture("finish.bmp");
                 present();

@@ -69,6 +69,27 @@ int main(){
     input.pad.pressed=1<<hal::North;
     pad.update(input,false,true,false,false);
     CHECK(input.reverse && !input.link);
+    // Horizontal FOV 60, +Y forward, Z up. Near/far must map to -1/+1.
+    auto lens=perspective({0,0,0},{0,1,0},60,20,10000);
+    CHECK(std::abs((lens[6]*20+lens[14])/20+1)<1e-5f);
+    CHECK(std::abs((lens[6]*10000+lens[14])/10000-1)<1e-5f);
+    CHECK(!project(lens,0,-50,0).valid && !project(lens,0,10,0).valid);
+    auto nearPoint=project(lens,15,80,0),farPoint=project(lens,15,160,0);
+    CHECK(nearPoint.valid && farPoint.valid && std::abs(nearPoint.x-2*farPoint.x)<1e-5f);
+    auto popup=Hud::context(nearPoint);
+    CHECK(popup.has(576*(1+nearPoint.x),300) && !Hud::context({}).w);
+    CHECK(Hud::context({.99f,.92f,true}).x+260<=1152);
+    auto tilted=perspective({80,60,220},{-.4f,-.2f,-.9f},60,10,5000);
+    auto screen=project(tilted,20,10,36);
+    auto ground=unproject(tilted,screen.x,screen.y,36);
+    CHECK(screen.valid && ground.valid && std::hypot(ground.x-20,ground.y-10)<.001f);
+    std::string raw="NEARFAR 20 10000\r\nCamera;;1;2;3;0;0;0;1;60;S;Intelligent;fixed_pan;\r\n"
+        "Camera;;4;5;6;0;0;0;1;45;S;DOOR_CAM;x;\nCamera;;7;8;9;0;0;0;1;60;S;TEEVEE_CAM;x;\n"
+        "Camera;;1;2;3;0;0;0;1;60;S;Intelligent;ABORT_CAM;\nCamera;;bad;\n";
+    Cameras parsed({reinterpret_cast<const uint8_t*>(raw.data()),uint32_t(raw.size())});
+    CHECK(parsed.shots.size()==4 && parsed.nearZ==20 && parsed.shots[0].tag=="fixed_pan");
+    CHECK(parsed.shots[1].tag=="DOOR_CAM" && parsed.shots[1].fov==45 && parsed.shots[1].eye.y==5);
+    CHECK(parsed.shots[2].tag=="TEEVEE_CAM" && parsed.shots[3].tag=="ABORT_CAM");
     World w{};
     std::string data="PUZVER 1\nT0011;a;-500;0;0;0;0;0;1;S;Solver;x;\nT0012;b;500;0;0;0;0;0;1;\n";
     CHECK(w.parse({reinterpret_cast<const uint8_t*>(data.data()),uint32_t(data.size())}));
@@ -132,6 +153,10 @@ int main(){
     CHECK(box.selected==0);
     box.preview(input,view);
     CHECK(box.hint==1 && box.cell.x==0 && box.cell.y==0);
+    box.contextAction(1);
+    CHECK(plan.consume(Cue::Rotate));
+    box.contextAction(4);
+    CHECK(!objects[0].visible);
     std::vector<std::string> levels{"M0010.PUZ","M0010_SOLVED.PUZ","M1010.PUZ","M4010.PUZ"};
     for(int i=0;i<15;++i) levels.push_back("OTHER"+std::to_string(i));
     Menu menu(levels);

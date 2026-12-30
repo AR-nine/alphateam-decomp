@@ -142,6 +142,10 @@ int main(int argc,char** argv){
         for(unsigned i=0;i<puzzle->count;++i) list.emplace_back(puzzle->actors[i]);
         engine::Scene scene({*disk},nullptr);
         scene.load("E1020");
+        scene.load("OG0019A");
+        scene.load("T0011");
+        CHECK(scene.model("OG0019A")->openingTicks==258);
+        CHECK(scene.model("T0011")->victoryTicks==152);
         auto model=scene.model("E1020");
         CHECK(model && model->floors.size()>=12);
         bool supported=false;

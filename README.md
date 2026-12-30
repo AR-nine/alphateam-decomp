@@ -1,5 +1,14 @@
 # alphateam-decomp
 
+## Perspective camera and contextual tools
+
+The field uses perspective and the original PUZ camera poses. C or the camera icon switches between automatic direction and free orbit. Drag with RMB or Alt + LMB to orbit, drag with MMB to pan, and use the wheel to zoom. Backquote cancels a selection or link.
+
+Click a gadget to open the nearby tool strip. From left to right it turns left, turns right, reverses polarity or turns 180°, starts a connection, and returns the gadget to inventory. Click a valid floor cell to move the selected gadget. The lower steel display reveals the inventory on hover or selection.
+
+Run `alpha.exe --check-world <data-directory> M1020.PUZ` for the planning, contextual and rotated captures, and `alpha.exe --shots <data-directory> M1020.PUZ` for the solved sequence. Captures are written to the working directory. Use a build directory. See [Iteration 13](ITERATION_13_REPORT.md).
+
+
 [По-русски](README.ru.md) · [Contributing](CONTRIBUTING.md) · [Format notes (RU)](docs/FORMATS.md)
 
 An independent C++17 project exploring the formats and runtime of **LEGO Alpha Team (Windows, 2000)**. The SDL2 and OpenGL 3.3 prototype loads the original textured environment and actor meshes from your own copy of the game.
@@ -44,7 +53,7 @@ On first launch the game migrates a valid legacy `profile.dat` if `save.json` is
 
 ### Training
 
-Click Start Mission, then press Space in M0010 to follow the four fixed arrows. For M0020–M0040 hover over each device in order and press L at each port. Link the switch to the lift, the motor to the laser, then in the final lesson the winch through the pulley to the seesaw. Press Space once the connection is ready. C cancels an unfinished connection. These four lessons do not contribute to the 51 campaign stars.
+Click Start Mission, then press Space in M0010 to follow the four fixed arrows. For M0020–M0040 hover over each device in order and press L at each port. Link the switch to the lift, the motor to the laser, then in the final lesson the winch through the pulley to the seesaw. Press Space once the connection is ready. Backquote cancels an unfinished connection. These four lessons do not contribute to the 51 campaign stars.
 
 ### Streaming intro
 
@@ -139,18 +148,18 @@ Each card represents one unlocked U-series actor. The number after x counts stor
 | --- | --- |
 | Select | Card, 1–9 on the current page, Tab or Shift+Tab |
 | Place or move | Select, then left-click the floor or press G at the cursor |
-| Rotate | Left-click a gadget with no selection, or use T or the middle button |
+| Rotate | Select a gadget and use its curved arrows, T or the middle button |
 | Store | Right-click a card or object, or press Delete on the selection |
-| Cancel selection | C |
+| Cancel selection | Backquote |
 | Run or return to planning | Space, R to reset |
 
-To connect devices, point at a source and press L. Press L over each pulley in order, then over a compatible destination. Repeat the same path to disconnect. C cancels the pending path. Dotted lines show electrical connections in cyan, ropes in yellow, belts in orange and completed transfers in green. P reverses the selected supported device.
+To connect devices, point at a source and press L. Press L over each pulley in order, then over a compatible destination. Repeat the same path to disconnect. Backquote cancels the pending path. Dotted lines show electrical connections in cyan, ropes in yellow, belts in orange and completed transfers in green. P reverses the selected supported device.
 
 Placement uses original PUZ anchors plus a 10-unit XY grid on DDEnv collision boxes near 36-unit elevation steps. Occupied positions are rejected. Reset preserves your layout until you switch missions. The HUD displays the filename and phase. Step sounds use a shortened THUD sample. To check local audio metadata and print episode totals, run `python tools/compatibility.py build/windows/alpha.exe ./extracted_game`.
 
 ## Play M1010
 
-1. Click a yellow direction tile to rotate it clockwise. Leave the upper tile pointing down and turn the lower one left. Clicking the wall panel previews the door signal.
+1. Select a yellow direction tile and click the clockwise arrow. Leave the upper tile pointing down and turn the lower one left. Clicking the wall panel previews the door signal.
 2. Press Space, Enter or controller Start to run. The agent follows the tiles, presses the button and waits for the door. The title bar shows the current phase.
 3. Press R to return to planning with the tile directions preserved. Arrow keys pan, the wheel zooms and Esc opens the menu.
 

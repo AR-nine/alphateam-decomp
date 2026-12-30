@@ -19,6 +19,15 @@ def check(log):
     # alone cannot catch walking through the missing strip of floor.
     if not re.search(r"^baseline M1020\.PUZ state=2\s*$", log, re.M):
         raise ValueError("M1020 must stop at the gap before applying the solution")
+    stock = re.findall(r"^baseline M([1-4]\d{3})\.PUZ state=(\d+)\s*$", log, re.M)
+    if len(stock) != 51 or {key for key, _ in stock} != ids:
+        raise ValueError("missing negative trials")
+    automatic = {key for key, state in stock if state == "3"}
+    print("stock completions requiring review", len(automatic), sorted(automatic))
+    # Track pre-existing auto-completions separately from verified solutions.
+    unexpected = automatic - set("1050 1060 1070 2110 2160 3050".split())
+    if unexpected:
+        raise ValueError(f"new unassisted completions {sorted(unexpected)}")
     previous = BASELINE | GAINS
     print("episode total previous current remaining")
     for ep in "1234":
