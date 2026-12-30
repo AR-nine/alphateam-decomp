@@ -497,7 +497,7 @@ int main(int argc,char** argv) try {
                     std::this_thread::sleep_for(std::chrono::milliseconds(12));
                     continue;
                 }
-                if(menu.open || panel.screen!=Screen::Game || input.usingPad) cameraDrag.button=-1;
+                if(menu.open || panel.screen!=Screen::Game || input.usingPad) cameraDrag={};
                 if(!automatic && !tour && !menu.open && panel.screen==Screen::Game){
                     bool follow=director.automatic && mission->state()==engine::Phase::Running;
                     if(!input.usingPad && input.remove && input.rightClick) input.remove=false;
@@ -531,7 +531,9 @@ int main(int argc,char** argv) try {
                     int oldHot=hud->hot;
                     hud->hot=hud->hit(input.x,input.y);
                     cameraDrag.update(input,hud->hot);
-                    hud->pressed=cameraDrag.button;
+                    hud->pressed=cameraDrag.pressed;
+                    if(input.preset) hud->cue(*host,"CameraDownSound");
+                    else if(cameraDrag.feedback==1) hud->cue(*host,"CameraMovedSound");
                     if(!follow && input.pointerInside && !input.usingPad && cameraDrag.button<0 && !input.leftHeld && !input.click &&
                        !input.centerView && !input.orbit && !input.tilt && !input.panX && !input.panY &&
                        std::abs(worldX)<=1 && std::abs(worldY)<=1){
@@ -540,12 +542,13 @@ int main(int argc,char** argv) try {
                     }
                     if(hud->hot>=0 && oldHot!=hud->hot) hud->cue(*host,"ButtonOverSound");
                     if(input.click && hud->hot>=0){
-                        hud->cue(*host,!hud->hot?"GoStopSound":"ButtonDownSound");
+                        if(!engine::CameraDrag::direction(hud->hot))
+                            hud->cue(*host,!hud->hot?"GoStopSound":hud->hot==5?"InOutDownSound":
+                                            hud->hot==6?"PivotDownSound":"ButtonDownSound");
                         input.click=false;
                         switch(hud->hot){
                         case 0:input.activate=true;break;
-                        case 1:input.preset=-1;break;
-                        case 2:input.preset=1;break;
+                        case 1:case 2:break; // CameraDrag already issued the preset once.
                         case 5:case 6:break; // CameraDrag consumes held motion.
                         case 7:hud->expanded=!hud->expanded;input.cancel=true;break;
                         case 3:input.director=true;break;
@@ -841,8 +844,31 @@ int main(int argc,char** argv) try {
                         }
                         toolbox.selected=-1;
                         toolbox.hint=0;
+                        drawScene(); // Restore camera controls after the context preview.
                     }
                     if(!padPreview){
+                        if(orbit.presets.size()>1){
+                            auto saved=orbit;
+                            for(int direction:{-1,1}){
+                                hal::Input press{};
+                                press.click=press.leftHeld=true;
+                                press.x=2*(direction<0?.3355f:.6445f)-1;
+                                press.y=-.784f;
+                                hud->hot=hud->hit(press.x,press.y);
+                                cameraDrag.update(press,hud->hot);
+                                if(press.preset!=direction || cameraDrag.pressed!=hud->hot) throw std::runtime_error("Camera arrow hit failed: "+std::to_string(hud->hot));
+                                hud->pressed=cameraDrag.pressed;
+                                orbit.step(press,objects,false);
+                                for(int step=0;step<17;++step) orbit.step({},objects,false);
+                                auto& expected=orbit.cameras.shots[orbit.presets[orbit.current]];
+                                if((orbit.eye()-expected.eye).length()>.01f ||
+                                   (orbit.forward()-expected.forward).length()>.01f) throw std::runtime_error("Camera preset mismatch");
+                                drawScene();
+                                host->capture((std::string(levelName)+(direction<0?"-prev.bmp":"-next.bmp")).c_str());
+                            }
+                            if(orbit.current!=saved.current) return 3;
+                            orbit=saved;hud->hot=hud->pressed=-1;
+                        }
                         hal::Input turn{};
                         turn.held=1;
                         for(int tick=0;tick<45;++tick) orbit.step(turn,objects,false);

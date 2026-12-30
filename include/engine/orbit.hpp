@@ -65,9 +65,16 @@ inline Matrix perspective(Vec eye,Vec direction,float degrees,float n,float f){
 }
 // Pointer capture belongs to the control pressed, even outside its rectangle.
 struct CameraDrag {
-    int button=-1;
+    int button=-1,pressed=-1;
+    unsigned feedback=0;
+    static int direction(int hit){return hit==1?-1:hit==2?1:0;}
     void update(hal::Input& in,int hit){
-        if(in.click) button=(hit==5 || hit==6)?hit:-1;
+        if(in.click) button=(direction(hit) || hit==5 || hit==6)?hit:-1;
+        if(in.click && direction(hit)) in.preset=direction(hit);
+        if(in.preset){
+            feedback=9;pressed=in.preset<0?1:2;
+        }else if(feedback) --feedback;
+        if(!feedback) pressed=in.leftHeld?button:-1;
         if(button==5) in.dolly+=in.dragY*530;
         if(button==6){in.lookX+=in.dragX*1.65f;in.lookY+=in.dragY*1.25f;}
         if(!in.leftHeld) button=-1;
@@ -109,7 +116,10 @@ struct Orbit {
         return from+d*limit;
     }
     std::vector<unsigned> presets;
-    int current=0;
+    int current=0,initial=0;
+    unsigned transition=0;
+    Vec previousEye;
+    float previousYaw=0,previousPitch=0,previousFov=0;
     bool fixed=false;
     Vec position;
     float distance=0;
@@ -125,10 +135,13 @@ struct Orbit {
     }
     void change(int direction){
         if(presets.empty()) return;
+        previousEye=eye();previousYaw=yaw;previousPitch=pitch;previousFov=fov;
         int n=int(presets.size());
         current=(current+direction%n+n)%n;
         auto& s=cameras.shots[presets[current]];
         setView(s.eye,s.forward,s.fov);
+        // Cut instead of travelling through a wall between camera mounts.
+        transition=(safe(previousEye,s.eye)-s.eye).length()<.1f?16:0;
     }
     void slide(Vec offset){
         float length=offset.length();
@@ -151,7 +164,15 @@ struct Orbit {
         }
         position=position+d*allowed;
     }
-    Matrix view()const{return perspective(eye(),forward(),fov,cameras.nearZ,cameras.farZ);}
+    Matrix view()const{
+        if(!transition) return perspective(eye(),forward(),fov,cameras.nearZ,cameras.farZ);
+        float t=1-transition/16.f;
+        t=t*t*(3-2*t);
+        float a=previousYaw+std::remainder(yaw-previousYaw,6.2831853f)*t;
+        float b=previousPitch+(pitch-previousPitch)*t;
+        Vec dir{std::sin(a)*std::cos(b),std::cos(a)*std::cos(b),-std::sin(b)};
+        return perspective(previousEye*(1-t)+eye()*t,dir,previousFov+(fov-previousFov)*t,cameras.nearZ,cameras.farZ);
+    }
     Orbit(const World& world,const std::vector<Instance>& list,const std::vector<Platform>& floors={},const Scene* scene=nullptr)
         :cameras(world.source){
         auto include=[&](float x,float y){
@@ -205,10 +226,16 @@ struct Orbit {
             basePitch=std::asin(-s.forward.z);
             break;
         }
+        initial=current;
         focus=center;yaw=targetYaw=baseYaw;pitch=targetPitch=basePitch;
     }
     void step(const hal::Input& in,const std::vector<Instance>& list,bool run){
+        if(transition) --transition;
+        if(in.zoom || in.lookX || in.lookY || in.orbit || in.tilt || in.dolly || in.centerView ||
+           in.turn || in.held || in.panX || in.panY || in.dx || in.dy) transition=0;
         if(run!=running || in.home || (run && in.cycle)){
+            transition=0;
+            current=initial;
             tracking=run && !agents.empty();running=run;
             if(tracking && in.cycle) agent=(agent+in.cycle+int(agents.size()))%int(agents.size());
             fixed=false;

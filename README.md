@@ -177,3 +177,11 @@ Run **alpha --headless ./extracted_game M1010.PUZ** for a 300-tick trial using a
 - [Design notes (RU)](DECISIONS.md) record assumptions and known limitations. The implementation is based on format inspection and static analysis. No formal two-team clean-room process was used.
 
 The [MIT license](LICENSE) applies to the original project code. Game files, artwork, audio, trademarks and third-party dependencies belong to their respective owners. This is an unofficial project with no affiliation to the LEGO Group. Do not upload game content to this repository.
+
+### In-engine sequences and camera arrows
+
+The disc contains one identified standalone movie, `lmiintro.avi`. Enter missions through HQ to see the voiced sequences. These use PUZ scenes, FIN animation and speech from `Locale_en.pac`. Esc, Space or left click skips a scene. Leaving HQ idle for 60 seconds starts a demo. Continue after the finale to see the credits.
+
+In planning, click a curved cyan arrow once to cycle to the previous or next authored viewpoint. Holding it keeps the button depressed. Drag the central controls to adjust zoom and orbit. A blocked camera path cuts directly to the destination.
+
+For a short playback check, run `alpha.exe --reel-test <data-directory> M1010.PUZ` in a build directory. This samples the sequence and checks audio startup. It does not verify synchronization throughout. FIN texture cycles follow NiFlipTextures. Lighting, camera transitions and effect timing are reconstructions.

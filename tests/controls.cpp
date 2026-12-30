@@ -107,6 +107,17 @@ int main(){
         CHECK(manual.eye().x==100 && manual.fov==60);
         CameraDrag drag;
         hal::Input down{};down.click=true;down.leftHeld=true;
+        for(int id:{1,2}){
+            auto press=down;
+            drag.update(press,id);
+            CHECK(press.preset==(id==1?-1:1) && drag.pressed==id);
+            hal::Input hold{};hold.leftHeld=true;
+            for(int tick=0;tick<15;++tick) drag.update(hold,id);
+            CHECK(!hold.preset && drag.pressed==id);
+            hold.leftHeld=false;
+            drag.update(hold,id);
+            CHECK(drag.pressed==-1);
+        }
         drag.update(down,5);
         manual.step(down,items,false);
         auto before=manual.eye();
