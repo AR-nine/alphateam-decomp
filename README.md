@@ -4,6 +4,12 @@
 
 An independent C++17 project exploring the formats and runtime of **LEGO Alpha Team (Windows, 2000)**. The SDL2 and OpenGL 3.3 prototype loads the original textured environment and actor meshes from your own copy of the game.
 
+## Iteration 9
+
+Drag with the middle or right button to pan. A short click rotates or stores a gadget respectively. Hold Alt and drag with the left button to orbit. Scroll to zoom at the pointer. WASD or arrows pan with inertia. Tap Q/E or comma/period for 45 degrees, hold to keep turning. F or Home restores the overview or follows an agent during a run. Tab cycles agents during simulation.
+
+The top bar controls simulation, reset, agent focus, camera and menu. In planning, click Link and select ports in order. Use Flip on a selected device or Cancel to leave linking. Green marks a valid drop, red an occupied spot and yellow an interactive object. The mission browser has episode totals, training (5), wheel scrolling and a clickable scroll track. See [iteration 9](ITERATION_9_REPORT.md).
+
 ## Iteration 8
 
 Dash and Teevee now use FIN idle and gesture tracks in HQ. The campaign test clears **51 of 51** missions, up from 39, within 600 ticks per trial using supplied layouts where available. The separate OpenGL check draws 111 scenes including variants. See the [mission breakdown](ITERATION_8_REPORT.md).
@@ -105,13 +111,13 @@ M toggles local music. The mixer loops BUILD during planning and GO during simul
 
 ## Toolbox
 
-Each card represents one unlocked U-series actor. FIELD means it is placed, STORED means it is available off the board. Select a card to highlight its object. The panel shows nine cards per page. Use NEXT or cycle with Tab to reach later items.
+Each card represents one unlocked U-series actor. The number after x counts stored copies of that type. A cyan edge marks a deployed item. Select a card to highlight its object. The panel shows nine cards per page. Use NEXT or cycle with Tab to reach later items.
 
 | Action | Controls |
 | --- | --- |
-| Select | Card, 1–9 for the first nine items, Tab or Shift+Tab |
-| Place or move | Select, then left-click the floor or press E at the cursor |
-| Rotate | Left-click a gadget with no selection, or use Q or the middle button |
+| Select | Card, 1–9 on the current page, Tab or Shift+Tab |
+| Place or move | Select, then left-click the floor or press G at the cursor |
+| Rotate | Left-click a gadget with no selection, or use T or the middle button |
 | Store | Right-click a card or object, or press Delete on the selection |
 | Cancel selection | C |
 | Run or return to planning | Space, R to reset |

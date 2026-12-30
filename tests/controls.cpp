@@ -1,0 +1,54 @@
+#include "engine/hud.hpp"
+#include "engine/orbit.hpp"
+#include <cstdio>
+using namespace engine;
+#define CHECK(c) do{if(!(c)){std::fprintf(stderr,"line %d: %s\n",__LINE__,#c);return 1;}}while(false)
+int main(){
+    World w{};
+    std::string data="PUZVER 1\nT0011;a;-500;0;0;0;0;0;1;S;Solver;x;\nT0012;b;500;0;0;0;0;0;1;\n";
+    CHECK(w.parse({reinterpret_cast<const uint8_t*>(data.data()),uint32_t(data.size())}));
+    std::vector<Instance> items{Instance(w.actors[0]),Instance(w.actors[1])};
+    Orbit cam(w,items);
+    CHECK(cam.agents.size()==2);
+    hal::Input key{};
+    key.zoom=1;key.x=.25f;key.y=.15f;
+    float anchor=(key.x-cam.x)/cam.zoom;
+    cam.step(key,items,false);
+    CHECK(std::abs((key.x-cam.x)/cam.zoom-anchor)<.0001f);
+    key={};key.dx=1;key.tilt=500;key.zoom=100;
+    for(int i=0;i<150;++i) cam.step(key,items,false);
+    CHECK(cam.pitch<=1.421f && cam.zoom<=4 && cam.x<2.5f);
+    float speed=cam.vx;
+    cam.step({},items,false);
+    CHECK(cam.vx>0 && cam.vx<speed);
+    key={};key.home=true;
+    cam.step(key,items,false);
+    for(int i=0;i<120;++i) cam.step({},items,false);
+    CHECK(std::abs(cam.x)<.001f && cam.zoom<1.1f);
+    cam.step({},items,true);
+    key={};key.cycle=1;cam.step(key,items,true);
+    CHECK(cam.tracking && cam.agent==1);
+    cam.step(key,items,true);
+    CHECK(cam.agent==0);
+    for(int i=0;i<5;++i){
+        CHECK(Hud::hit((220+160*i)/576.f-1,.94f)==i);
+        CHECK(Hud::hit((323+160*i)/576.f-1,.94f)==-1);
+    }
+    CHECK(Hud::hit(0,0)==-1);
+    std::vector<std::string> levels{"M0010.PUZ","M0010_SOLVED.PUZ","M1010.PUZ","M4010.PUZ"};
+    for(int i=0;i<15;++i) levels.push_back("OTHER"+std::to_string(i));
+    Menu menu(levels);
+    menu.open=true;
+    key={};key.click=true;key.y=1-175.f/360;
+    for(int tab:{5,1,4,0}){
+        key.x=(290+110*tab)/576.f-1;
+        menu.input(key,0);
+        CHECK(menu.episode==tab && menu.matches.size()==(tab?1:levels.size()));
+    }
+    key={};key.zoom=-1;menu.input(key,0);
+    CHECK(menu.first()==1);
+    key.zoom=-100;menu.input(key,0);
+    CHECK(menu.first()==11 && menu.cursor==18);
+    key={};key.click=true;key.x=915.f/576-1;key.y=1-210.f/360;
+    CHECK(menu.input(key,0)==Menu::Action::None && menu.first()==0);
+}

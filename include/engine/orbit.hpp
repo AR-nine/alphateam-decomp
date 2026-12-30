@@ -38,8 +38,16 @@ struct Orbit {
         else if(++held>20) targetYaw+=in.held*.035f;
         targetYaw+=in.orbit;
         targetPitch=std::clamp(targetPitch+in.tilt,.32f,1.42f);
+        auto previous=basis();
         yaw+=(targetYaw-yaw)*.18f;pitch+=(targetPitch-pitch)*.18f;
         auto v=basis();
+        if(!fit && !tracking && (previous[0]!=v[0] || previous[1]!=v[1] || previous[4]!=v[4] || previous[5]!=v[5])){
+            // Preserve the ground point at viewport centre during manual orbit.
+            float det=previous[0]*previous[5]-previous[4]*previous[1];
+            float u=(previous[4]*y-previous[5]*x)/det;
+            float q=(previous[1]*x-previous[0]*y)/det;
+            x=-v[0]*u-v[4]*q;y=-v[1]*u-v[5]*q;
+        }
         float l=1e9f,r=-l,b=l,t=r;
         for(auto& o:list){
             if(!o.visible || o.kind.empty() || o.kind[0]=='E' || o.kind[0]=='B') continue;
