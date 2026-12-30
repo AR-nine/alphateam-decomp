@@ -44,7 +44,7 @@ public:
         en.insert({{"MM NAME","Alpha Team HQ"},{"CREDITS NAME","Credits"},{"M0001 NAME","Mission Briefing"},
             {"M0010 NAME","Training Area"},{"M0020 NAME","Power Sockets and Cords"},{"M0030 NAME","Belts and Drive Wheels"},{"M0040 NAME","Ropes and Eyelets"},
             {"COMPOUND 1 NAME","Ogel's Island"},{"COMPOUND 2 NAME","Underground Caves"},{"COMPOUND 3 NAME","Underwater Factory"},{"COMPOUND 4 NAME","Polar Command Base"}});
-        for(auto file:{"SPACES_EN.TXT","UNITS_EN.TXT","ETC_EN.TXT","BRIEFING_EN.TXT"}){
+        for(auto file:{"SPACES_EN.TXT","UNITS_EN.TXT","ETC_EN.TXT","BRIEFING_EN.TXT","CREDITS_EN.TXT"}){
             load(r.get("Locale_en.pac",file),0);
             load(r.get("Locale_ru.pac",file),1);
             load(r.get("English/Locale_en.pac",file),2);

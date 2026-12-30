@@ -65,6 +65,7 @@ public:
     }
     void settings(const Settings&,const hal::Host&);
     void fade(float);
+    void credits(unsigned page);
     void marker(const Toolbox&,const Matrix&,bool);
     const Profile* profile=nullptr;
     Hud(Resources,hal::IRenderer&);

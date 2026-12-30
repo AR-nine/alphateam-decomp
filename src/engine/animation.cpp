@@ -10,11 +10,11 @@ float Playback::sample(float start,float end) const {
         return start+(end-start)*std::min(1.f,tick/23.f);
     if(motion==Motion::ClimbUp || motion==Motion::ClimbDown || motion==Motion::Gadget)
         return start+(end-start)*std::min(1.f,tick/100.f);
-    if(motion==Motion::Ride || motion==Motion::Turbo) return start+std::fmod(tick*80.f,end-start);
+    if(motion==Motion::Speak || motion==Motion::Walk || motion==Motion::Ride || motion==Motion::Turbo) return start+std::fmod(tick*80.f,end-start);
     if(motion==Motion::Impact || motion==Motion::Launch || motion==Motion::Water ||
        motion==Motion::Magma || motion==Motion::Goo || motion==Motion::Foliage)
         return std::min(end,start+tick*80.f);
-    if(motion==Motion::Zap || motion==Motion::Victory || motion==Motion::Opening) return std::min(end,start+tick*80.f);
+    if(motion==Motion::Defeat || motion==Motion::Zap || motion==Motion::Victory || motion==Motion::Opening) return std::min(end,start+tick*80.f);
     if(motion==Motion::Fall || motion==Motion::Idle || motion==Motion::Fidget)
         return start+std::fmod(float(tick)*80.f,end-start);
     float fraction=motion==Motion::Run?float(tick%24)/24:std::min(1.f,tick/14.f);

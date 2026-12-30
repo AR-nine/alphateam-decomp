@@ -270,7 +270,7 @@ public:
         std::printf("Shaders ready\n");
         rescan();
         sound=SDL_Init(0x10)==0 && Mix_OpenAudio(22050,0x8010,2,512)==0;
-        if(sound){Mix_ReserveChannels(1);Mix_Volume(0,32);}
+        if(sound){Mix_ReserveChannels(3);Mix_Volume(0,32);}
         std::printf("Mixer %s\n",sound?"ready":SDL_GetError());
     }
     ~Desktop() override {
@@ -423,9 +423,32 @@ public:
         if(!repeat && !Mix_RegisterEffect(0,countAudio,nullptr,this)) return false;
         return loop && Mix_PlayChannelTimed(0,loop,repeat?-1:0,-1)==0;
     }
-    bool play(Bytes b) override {
+    bool narration(Bytes b) override {
+        if(!sound) return false;
+        Mix_HaltChannel(1);
+        if(!b) return true;
+        auto clip=sample(b);
+        Mix_Volume(1,112*master*options.v[Movie]/10000);
+        return clip && Mix_PlayChannelTimed(1,clip,0,-1)==1;
+    }
+    void ambient(Bytes b,float level) override {
+        if(!sound) return;
+        Mix_HaltChannel(2);
+        if(!b) return;
+        if(auto clip=sample(b)){
+            Mix_Volume(2,int(96*std::clamp(level,0.f,1.f)*master*options.v[Sfx]/10000));
+            Mix_PlayChannelTimed(2,clip,-1,-1);
+        }
+    }
+    Mix_Chunk* sample(Bytes b){
+        if(b && b.size>18 && word(b.data)==0x20001 && word(b.data+4)==22050 &&
+           word(b.data+12)==0x100004 && (b.size-18)%4==0){
+            auto& chunk=sounds[b.data];
+            if(!chunk) chunk=Mix_QuickLoad_RAW(const_cast<uint8_t*>(b.data+18),b.size-18);
+            return chunk;
+        }
         if(!sound || b.size<=18 || word(b.data)!=0x10001 || word(b.data+4)!=22050 ||
-           word(b.data+12)!=0x100002 || b.size%2) return false;
+           word(b.data+12)!=0x100002 || b.size%2) return nullptr;
         // SDL_mixer raw chunks must match the stereo device format.
         auto& chunk=sounds[b.data];
         if(!chunk){
@@ -438,6 +461,10 @@ public:
             }
             chunk=Mix_QuickLoad_RAW(pcm.data(),static_cast<Uint32>(pcm.size()));
         }
+        return chunk;
+    }
+    bool play(Bytes b) override {
+        auto chunk=sample(b);
         return chunk && Mix_PlayChannelTimed(-1,chunk,0,-1)>=0;
     }
     unsigned texture(const Image& image) override {return gl->texture(image);}

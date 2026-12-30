@@ -181,7 +181,8 @@ struct Graph {
                                 std::pair{Motion::Gadget,"u0004_jumping"},std::pair{Motion::Gadget,"u0186_activated"},
                                 std::pair{Motion::Gadget,"u0057_activated"},std::pair{Motion::Gadget,"u0201_activated"},
                                 std::pair{Motion::Gadget,"u0022_fuse_lit"},std::pair{Motion::Gadget,"u0165_ropecut"},std::pair{Motion::Run,"running"},std::pair{Motion::Press,"lever_pulla"},
-                                std::pair{Motion::Idle,"at_rest"},std::pair{Motion::Fidget,"fidget_a"},
+                                std::pair{Motion::Speak,"speak"},std::pair{Motion::Defeat,"lose"},
+                                std::pair{Motion::Walk,"walking"},std::pair{Motion::Idle,"at_rest"},std::pair{Motion::Fidget,"fidget_a"},
                                 std::pair{Motion::Fidget,"fidget"},std::pair{Motion::Victory,"victory"},std::pair{Motion::Opening,"opening"}}){
             if(clips.count(motion)) continue;
             auto len=std::strlen(name);
@@ -220,19 +221,19 @@ struct Graph {
                 }
             }
         }
-        if(!clips.count(Motion::Run) && !clips.count(Motion::Idle)) return;
+        if(!clips.count(Motion::Run) && !clips.count(Motion::Walk) && !clips.count(Motion::Idle)) return;
         // Match type-2 rotation and type-1 position arrays by local bind offset.
         // The translation controller is excluded because the simulator owns root motion.
         // Teevee uses TCB records (type 3), Dash uses type 2/1.
         // Read the value at each key and interpolate with the common sampler.
         for(size_t i=0;i+96<data.size();++i){
-            if((data[i+4]!=2 && data[i+4]!=3) || r.u(i+4)>3 || r.u(i+8)!=0) continue;
+            if((data[i+4]!=2 && data[i+4]!=3) || r.u(i+4)>3 || r.u(i+8)>0x49000000) continue;
             bool tcb=data[i+4]==3;
             size_t rotationStride=tcb?96:64,positionStride=tcb?76:16;
             unsigned n=r.u(i);
             if(n<2 || n>10000) continue;
             size_t p=i+8+rotationStride*n;
-            if(p+24>data.size() || r.u(p+4)!=(tcb?3u:1u) || r.u(p+8)!=0) continue;
+            if(p+24>data.size() || r.u(p+4)!=(tcb?3u:1u) || r.u(p+8)>0x49000000 || r.u(i+8)!=r.u(p+8)) continue;
             unsigned m=r.u(p);
             if(!m || m>10000 || p+8+positionStride*m>data.size()) continue;
             size_t bind=0;

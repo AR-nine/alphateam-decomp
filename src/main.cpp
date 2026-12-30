@@ -2,6 +2,7 @@
 #include "engine/gamepad.hpp"
 #include "engine/hq.hpp"
 #include "engine/hud.hpp"
+#include "engine/sequence.hpp"
 #include "engine/effects.hpp"
 #include "hal/video.hpp"
 #include "hal/save.hpp"
@@ -14,10 +15,11 @@
 #include <thread>
 
 int main(int argc,char** argv) try {
+    const bool reel=argc>1 && std::strcmp(argv[1],"--reel-test")==0;
     const bool impactTest=argc>1 && std::strcmp(argv[1],"--impact-test")==0;
     const bool fallTest=impactTest || (argc>1 && std::strcmp(argv[1],"--fall-test")==0);
     const bool shots=argc>1 && std::strcmp(argv[1],"--shots")==0;
-    const bool smoke=fallTest || shots || (argc>1 && std::strcmp(argv[1],"--smoke")==0);
+    const bool smoke=reel || fallTest || shots || (argc>1 && std::strcmp(argv[1],"--smoke")==0);
     bool showcase=argc>1 && std::strcmp(argv[1],"--showcase")==0;
     bool playback=argc>1 && std::strcmp(argv[1],"--intro-play")==0;
     bool preview=playback || (argc>1 && std::strcmp(argv[1],"--intro-test")==0);
@@ -121,6 +123,7 @@ int main(int argc,char** argv) try {
         }else if(preview) throw std::runtime_error("Missing IV50 decoder or invalid AVI");
     }
 #endif
+    unsigned demoIndex=0;
     for(;;){
         if(host) host->clearScene();
         auto levelName=levels[current].c_str();
@@ -175,7 +178,7 @@ int main(int argc,char** argv) try {
             world.ticks=0;
         }
         if(fallTest) mission->run();
-        if(automatic && !fallTest){
+        if(automatic && !fallTest && !reel){
             std::string solved=levelName;
             auto dot=solved.rfind('.');
             engine::World plan{};
@@ -266,7 +269,13 @@ int main(int argc,char** argv) try {
             auto light=resources.get("Map.pac","CRN02.TGA");
             if(light) fx.blue=host->texture(hal::decodeTga(light));
         }
-        auto menuStart=Clock::now();
+        engine::Sequence sequence(resources,world.source,levelName);
+        const bool demo=levels[current].rfind("DEMO",0)==0;
+        const bool credits=levels[current]=="CREDITS.PUZ";
+        bool cinematic=false,spoken=false,ending=false,dialog=false;
+        unsigned reelTick=0;
+        auto menuStart=Clock::now(),idleSince=menuStart;
+        auto storyNext=Clock::time_point::max();
         unsigned showcaseTick=0;
         auto drawScene=[&](){
             auto status="LEGO Alpha Team - "+engine::Catalog::utf8(hud->catalog.mission(levelName,profile.russian));
@@ -282,12 +291,18 @@ int main(int argc,char** argv) try {
                 view=hq.view();
                 scene.hover=panel.screen==Screen::Headquarters && !menu.open?panel.selected:-1;
             }
-            scene.frame=world.ticks;
+            scene.frame=cinematic?reelTick:world.ticks;
             host->begin(view);
             for(unsigned i=0;i<world.count;++i){
                 const auto obj=mission->displayed(i);
                 bool selected=toolbox.selected>=0 && mission->inventory()[toolbox.selected]==i;
                 auto playback=obj.playback;
+                if(obj.kind.rfind("B00",0)==0){
+                    playback={obj.kind=="B0007"?engine::Motion::Walk:engine::Motion::Idle,scene.frame};
+                    if(dialog && obj.kind=="B0001")
+                        playback={ending?engine::Motion::Defeat:engine::Motion::Speak,reelTick};
+                }
+                if(credits && obj.kind[0]=='T') playback={engine::Motion::Fidget,reelTick+i*17};
                 if(director.automatic && mission->state()==engine::Phase::Complete && director.agentId==i && director.elapsed>=director.closeStart){
                     auto m=scene.model(obj.kind);
                     if(m && m->victoryTicks) playback={engine::Motion::Victory,director.elapsed-director.closeStart};
@@ -301,6 +316,12 @@ int main(int argc,char** argv) try {
                                        engine::Playback{engine::Motion::Fidget,local-330};
                 }
                 auto transform=obj.matrix();
+                if(dialog && obj.kind=="B0001"){
+                    for(auto& s:orbit.cameras.shots) if(s.tag=="OGEL_CAM"){
+                        transform=engine::pose(obj.x,obj.y,obj.z,std::atan2(s.eye.x-obj.x,obj.y-s.eye.y));
+                        break;
+                    }
+                }
                 if(director.staged && director.agentId==i){
                     auto p=director.stage,d=director.facing;
                     transform=engine::pose(p.x,p.y,p.z,std::atan2(d.x,-d.y));
@@ -315,6 +336,7 @@ int main(int argc,char** argv) try {
                 host->effects(fx.triangles);
                 if(!fx.coronas.empty()) host->sprites(fx.blue,fx.coronas);
             }
+            if(cinematic) return;
             host->scaleOverlay(false);
             if(panel.screen==Screen::Game && !menu.open) hud->marker(toolbox,view,mission->state()==engine::Phase::Planning);
             if(debug || !toolbox.route.empty()) hud->wires(*mission,toolbox,objects,view);
@@ -327,6 +349,8 @@ int main(int argc,char** argv) try {
             std::string track=muted?"off":bank+std::to_string(episode)+"LOOP.DDS";
             if(track==lastMusic) return;
             lastMusic=track;
+            host->ambient(muted || sequence.ambience.empty()?hal::Bytes{}:
+                          resources.get("Ambient.pac",sequence.ambience.c_str()),sequence.volume);
             auto data=muted?hal::Bytes{}:resources.get("Audio.pac",track.c_str());
             bool ok=host->music(data);
             std::printf("music=%s status=%s\n",track.c_str(),ok && (muted || data)?"ok":"unavailable");
@@ -358,7 +382,86 @@ int main(int argc,char** argv) try {
             fadeOut();panel.show(screen);
         };
 
-        while(!automatic || world.ticks<(shots?800u:300u)){
+        // The story is authored as PUZ cameras, FIN actors and timed PCM.
+        // Keep gameplay and save progress frozen while presenting a speech.
+        auto playScene=[&](const std::vector<engine::Sequence::Clip>& clips){
+            if(clips.empty() && !demo && !credits) return true;
+            cinematic=true;
+            auto begin=Clock::now();
+            auto saved=director;
+            host->music({});lastMusic.clear();
+            unsigned index=0;
+            bool skip=false;
+            if(demo) mission->run();
+            do{
+                bool speech=index<clips.size();
+                dialog=speech && clips[index].name.find("OGEL")!=std::string::npos;
+                unsigned duration=credits?6000:demo?1200:clips[index].ticks;
+                if(speech){
+                    auto& line=clips[index];
+                    bool ok=host->narration(line.pcm);
+                    std::printf("scene %s ticks=%u audio=%d\n",line.name.c_str(),line.ticks,int(ok));
+                }
+                auto clock=Clock::now();
+                unsigned prior=0;
+                for(reelTick=reel?std::min(75u,duration-1):0;reelTick<duration;){
+                    auto input=host->poll();
+                    if(input.quit) return false;
+                    if(input.menu || input.activate || input.click || input.pad.hit(hal::South) ||
+                       input.pad.hit(hal::Start) || input.pad.hit(hal::East)){skip=true;break;}
+                    if(!dialog && !credits && !demo) director.active=false;
+                    if(demo){
+                        while(prior<reelTick){
+                            mission->tick();director.update(orbit,*mission,objects,scene,true,{});++prior;
+                        }
+                        if(director.ready() && mission->state()!=engine::Phase::Running) break;
+                    }else{
+                        const engine::Shot* shot=nullptr;
+                        if(credits && !orbit.cameras.shots.empty())
+                            shot=&orbit.cameras.shots[orbit.cameras.shots.size()==1?0:1+(reelTick/300)%(orbit.cameras.shots.size()-1)];
+                        else if(dialog) for(auto& s:orbit.cameras.shots)
+                            if(s.tag=="OGEL_CAM"){shot=&s;break;}
+                        if(shot){
+                            director.active=true;
+                            auto direction=shot->forward;
+                            float fov=shot->fov;
+                            if(dialog) for(auto& actor:objects) if(actor.kind=="B0001"){
+                                direction=engine::Vec{actor.x,actor.y,actor.z+35}-shot->eye;
+                                fov=std::clamp(14000.f/std::max(1.f,direction.length()),24.f,fov);
+                            }
+                            director.shot=engine::perspective(shot->eye,direction,fov,orbit.cameras.nearZ,orbit.cameras.farZ);
+                        }
+                    }
+                    drawScene();
+                    if(credits) hud->credits(1+reelTick/300);
+                    if(reel) host->capture((levels[current]+"-scene"+std::to_string(index)+".bmp").c_str());
+                    host->present();
+                    if(reel) break;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(8));
+                    reelTick=unsigned(std::chrono::duration<double>(Clock::now()-clock).count()*60);
+                }
+                host->narration({});
+            }while(!skip && ++index<clips.size());
+            director=saved;cinematic=dialog=false;
+            start+=Clock::now()-begin;
+            return true;
+        };
+        if(reel || ((credits || demo) && !automatic && !tour && !showcase)){
+            if(!playScene(sequence.intro)) return 0;
+            if(reel){
+                ending=true;
+                if(!sequence.outro.empty() && !playScene(sequence.outro)) return 0;
+                std::printf("reel complete %s\n",levelName);
+                return 0;
+            }
+            selectLevel("MM.PUZ",Screen::Headquarters);
+        }
+        while(!page && (!automatic || world.ticks<(shots?800u:300u))){
+            if(!spoken && host && !automatic && !tour && !showcase && !menu.open && panel.screen==Screen::Game){
+                spoken=true;
+                if(!playScene(sequence.intro)) return 0;
+                if(!sequence.intro.empty()) director.intro=180;
+            }
             hal::Input frameInput{};
             if(host){
                 auto input=host->poll();
@@ -464,6 +567,11 @@ int main(int argc,char** argv) try {
                 if(input.mute){muted=!muted;persist();}
                 if(!automatic && !tour && !menu.open && panel.screen==Screen::Game && director.ready() &&
                    (mission->state()==engine::Phase::Complete || mission->state()==engine::Phase::Blocked)){
+                    if(mission->state()==engine::Phase::Complete){
+                        ending=true;
+                        if(!playScene(sequence.outro)) return 0;
+                        input={};
+                    }
                     panel.show(mission->state()==engine::Phase::Complete?Screen::Victory:Screen::Failure);
                     pauseStart=Clock::now();
                 }
@@ -487,6 +595,11 @@ int main(int argc,char** argv) try {
                             continue;
                         }
 #endif
+                        if(input.horizontal || input.vertical || input.zoom || input.click || input.scan ||
+                           input.x!=hud->cursorX || input.y!=hud->cursorY || input.usingPad) idleSince=Clock::now();
+                        if(!showcase && Clock::now()-idleSince>std::chrono::seconds(60)){
+                            selectLevel("DEMO0"+std::to_string(1+demoIndex++%3)+".PUZ",Screen::Game);break;
+                        }
                         if(input.horizontal || input.zoom)
                             hq.offset=std::clamp(hq.offset+.18f*(input.horizontal+input.zoom),-.54f,.54f);
                         if(input.vertical || input.cycle) panel.selected=(panel.selected+4+input.vertical+input.cycle)%4;
@@ -526,6 +639,7 @@ int main(int argc,char** argv) try {
                     }else{
                         if(pick==2){selectLevel("MM.PUZ",Screen::Headquarters);break;}
                         if(state==Screen::Victory && pick==0){
+                            if(sequence.endGame){selectLevel("CREDITS.PUZ",Screen::Game);break;}
                             auto next=engine::successor(levels,levelName);
                             selectLevel(next,next=="MM.PUZ"?Screen::Headquarters:Screen::Brief);break;
                         }
@@ -571,12 +685,17 @@ int main(int argc,char** argv) try {
                 if(!automatic && (input.menu || menu.open)){
                     if(!menu.open) pauseStart=Clock::now();
                     auto previousCursor=menu.cursor;int previousStory=menu.story;
+                    if(menu.story && Clock::now()>=storyNext && !input.menu && !input.click && !input.horizontal)
+                        input.activate=true;
                     auto action=menu.input(input,current);
                     if(menu.story && previousStory!=menu.story){
                         auto voice=std::string("BRIEFING")+(menu.story<10?"0":"")+std::to_string(menu.story)+"_EN.DDS";
                         auto sound=resources.get("Locale_en.pac",voice.c_str());
-                        if(sound) host->play(sound);
+                        host->narration(sound);
+                        unsigned ms=sound && sound.size>18?(sound.size-18)*1000ull/44100:6000;
+                        storyNext=Clock::now()+std::chrono::milliseconds(ms+500);
                     }
+                    if(previousStory && !menu.story) host->narration({});
                     if(input.menu) hud->cue(*host,menu.open?"MenuAppearSound":"MenuDisappearSound");
                     else if(input.click || input.activate) hud->cue(*host,"MenuChoiceDownSound");
                     else if(menu.cursor!=previousCursor) hud->cue(*host,"ButtonOverSound");

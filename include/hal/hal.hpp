@@ -33,6 +33,8 @@ struct IInput {
 };
 struct IAudio {
     virtual bool play(Bytes pcm)=0;
+    virtual bool narration(Bytes) {return false;}
+    virtual void ambient(Bytes,float) {}
     virtual unsigned movieBytes() const=0;
     virtual bool music(Bytes pcm,bool repeat=true)=0;
     virtual ~IAudio()=default;

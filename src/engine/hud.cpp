@@ -319,6 +319,22 @@ void Hud::cue(hal::IAudio& audio,const std::string& key){
         if(sound) audio.play(sound);
     }
 }
+void Hud::credits(unsigned page){
+    panels.clear();letters.clear();
+    std::string prefix="Page"+std::to_string(page);
+    float y=110;
+    for(unsigned i=1;i<=8;++i){
+        for(auto field:{"Title","Names"}){
+            auto key=prefix+field+std::to_string(i);
+            auto line=catalog.get(key,true,catalog.get(key,false));
+            if(line.empty()) continue;
+            bool title=field[0]=='T';
+            centered({80,y,992,42},title?25:21,title?0xffed91:0xc3faff,line);
+            y+=title?44:38;
+        }
+    }
+    flush();
+}
 void Hud::menu(const Menu& m,bool){
     panels.clear();letters.clear();
     bool ru=profile && profile->russian;

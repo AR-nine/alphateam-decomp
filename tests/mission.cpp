@@ -1,4 +1,5 @@
 #include "engine/toolbox.hpp"
+#include "engine/sequence.hpp"
 #include "hal/host.hpp"
 #include <cstdio>
 #include <sstream>
@@ -63,6 +64,19 @@ int main(int argc,char** argv){
     if(argc>1){
         disk=hal::mount(argv[1]);
         auto archive=disk->read("Etc.pac");
+        unsigned dialogue=0;
+        for(auto id:{"M1010","M1080","M2010","M2100","M3010","M3060","M3100","M4010","M4070"}){
+            auto data=hal::member(archive,(std::string(id)+".PUZ").c_str());
+            CHECK(data);
+            engine::Sequence queue({*disk},data,id);
+            CHECK(queue.volume>0 && hal::member(disk->read("Ambient.pac"),queue.ambience.c_str()));
+            CHECK(queue.endGame==(std::string(id)=="M4070"));
+            for(auto bank:{&queue.intro,&queue.outro}) for(auto& clip:*bank){
+                CHECK(clip.ticks>0);
+                if(clip.name.find("OGEL")!=std::string::npos) ++dialogue;
+            }
+        }
+        CHECK(dialogue==12);
         for(unsigned lesson=1;lesson<=4;++lesson){
             auto key="M00"+std::to_string(lesson)+"0.PUZ";
             auto w=std::make_unique<engine::World>();
