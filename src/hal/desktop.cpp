@@ -59,7 +59,7 @@ void main(){
     gl_Position=camera*world;
     vec3 n=normalize(mat3(transpose(inverse(model)))*normal);
     float diffuse=max(dot(n,normalize(vec3(-0.4,-0.5,0.85))),0.0);
-    shade=vec4(tint.rgb*(0.58+0.58*diffuse),tint.a);
+    shade=vec4(tint.rgb*(0.72+0.64*diffuse),tint.a);
     uv=texCoord;
     lm=lmCoord;
 })";
@@ -72,7 +72,7 @@ out vec4 color;
 void main(){
     vec4 s=texture(albedo,uv)*shade;
     if(s.a<0.1) discard;
-    vec3 lit=s.rgb*(0.42+0.58*texture(lightmap,lm).rgb);
+    vec3 lit=s.rgb*(0.54+0.53*texture(lightmap,lm).rgb);
     color=vec4(lit+glow*vec3(0.15,0.55,0.26),s.a);
 })";
         program=proc<U>("glCreateProgram")();
@@ -196,6 +196,7 @@ public:
         Input result{};
         SDL_Event event{};
         while(SDL_PollEvent(&event)){
+            if(event.type==SDL_MOUSEWHEEL) result.zoom+=event.wheel.y;
             if(event.type==SDL_QUIT) result.quit=true;
             if(event.type==SDL_KEYDOWN && !event.key.repeat){
                 if(event.key.keysym.sym==SDLK_ESCAPE) result.quit=true;

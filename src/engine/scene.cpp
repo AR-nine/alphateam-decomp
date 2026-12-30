@@ -21,9 +21,24 @@ Matrix pose(float x,float y,float z,float angle,float a,float b,float c){
             a*b*t-c*s,co+b*b*t,b*c*t+a*s,0,
             a*c*t+b*s,b*c*t-a*s,co+c*c*t,0,x,y,z,1};
 }
+Instance::Instance(const Actor& actor):
+    kind(reinterpret_cast<const char*>(actor.kind.data),actor.kind.size),
+    visible(!actor.invisible){
+    auto number=[&](int index){
+        auto field=actor.transform[index];
+        std::string text(reinterpret_cast<const char*>(field.data),field.size);
+        size_t used=0;
+        float value=std::stof(text,&used);
+        if(used!=text.size() || !std::isfinite(value)) throw std::runtime_error("Invalid PUZ transform");
+        return value;
+    };
+    x=number(0); y=number(1); z=number(2);
+    angle=number(3); ax=number(4); ay=number(5); az=number(6);
+}
 Matrix camera(float x,float y,float zoom){
     float w=zoom/980,h=w*1.6f;
-    return {w,0,0,0, 0,h*.78f,.625f/1750,0, 0,h*.625f,-.78f/1750,0,x,y,-.64f,1};
+    auto view=Matrix{w,0,0,0, 0,h*.69f,.724f/1750,0, 0,h*.724f,-.69f/1750,0,x,y,-.62f,1};
+    return multiply(view,pose(0,0,0,-.185f));
 }
 namespace {
 struct Reader {
@@ -139,6 +154,37 @@ struct Graph {
             s.r=r.f(p+25);s.g=r.f(p+29);s.b=r.f(p+33);s.a=r.f(p+65);
         }
     }
+    Matrix boneMatrix(unsigned id) const {
+        Matrix result=pose();
+        unsigned depth=0;
+        while(id){
+            if(++depth>96) throw std::runtime_error("Cyclic FIN bones");
+            const auto& n=nodes.at(id);
+            result=multiply(local(n.start+13+r.u(n.start+4)),result);
+            id=n.parent;
+        }
+        return result;
+    }
+    void bindSkin(size_t p,std::vector<Vertex>& vertices) const {
+        std::map<unsigned,Matrix> bones;
+        for(auto& v:vertices){
+            unsigned count=r.half(p);
+            p+=2;
+            if(!count || count>64) throw std::runtime_error("Invalid skin weight count");
+            float xyz[3]{},total=0;
+            for(unsigned j=0;j<count;++j,p+=20){
+                float weight=r.f(p);
+                auto id=r.u(p+16);
+                if(!bones.count(id)) bones.emplace(id,boneMatrix(id));
+                const auto& m=bones.at(id);
+                for(int row=0;row<3;++row)
+                    xyz[row]+=weight*(m[row]*r.f(p+4)+m[row+4]*r.f(p+8)+m[row+8]*r.f(p+12)+m[row+12]);
+                total+=weight;
+            }
+            if(total<=0) throw std::runtime_error("Invalid skin weights");
+            v.x=xyz[0]/total; v.y=xyz[1]/total; v.z=xyz[2]/total;
+        }
+    }
     void append(Model& model,unsigned id) const {
         std::vector<const Node*> chain;
         while(id){
@@ -153,6 +199,8 @@ struct Graph {
         size_t a=0;
         for(auto it=chain.rbegin();it!=chain.rend();++it){
             auto j=(*it)->start;
+            auto label=r.str(j+8,r.u(j+4));
+            if(label=="stars" || label.rfind("LOD_",0)==0) return;
             auto origin=j+13+r.u(j+4);
             m=multiply(m,local(origin));
             size_t props=origin+64;
@@ -186,14 +234,15 @@ struct Graph {
             if(normals){
                 vert.nx=transform(q,0,false);vert.ny=transform(q,1,false);vert.nz=transform(q,2,false);
             }
-            if(uv){vert.u=r.f(t);vert.v=1-r.f(t+4);}
-            if(uv==2){vert.s=r.f(t+12*v);vert.t=1-r.f(t+12*v+4);}
+            if(uv){vert.u=r.f(t);vert.v=r.f(t+4);}
+            if(uv==2){vert.s=r.f(t+12*v);vert.t=r.f(t+12*v+4);}
             if(hasColor){
                 auto c=colors+16*i;
                 vert.r*=r.f(c);vert.g*=r.f(c+4);vert.b*=r.f(c+8);vert.a*=r.f(c+12);
             }
             vertices[i]=vert;
         }
+        if(chain.front()->type=="Ni3dsSkin") bindSkin(indices+6*faces+2,vertices);
         for(unsigned i=0;i<3*faces;++i) out.push_back(vertices.at(r.half(indices+i*2)));
         ++model.shapes;
     }
@@ -233,6 +282,7 @@ void Scene::load(const std::string& name){
 }
 void Scene::draw(const std::string& name,const Matrix& model,float glow){
     for(auto& entry:models.at(name).batches){
+        if(entry.first.first=="CLOUDS2.TGA" || entry.first.first=="WINDOW.TGA") continue;
         auto& b=entry.second;
         renderer->draw(b.mesh,b.base,b.light,model,glow);
     }

@@ -1,6 +1,7 @@
 #include "engine/scene.hpp"
 #include "hal/host.hpp"
 #include <chrono>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -35,29 +36,35 @@ int main(int argc,char** argv) try {
     headless=true;
 #endif
     engine::Scene scene(resources,host.get());
-    std::string env;
+    std::vector<engine::Instance> objects;
     for(unsigned i=0;i<world.count;++i){
-        auto kind=world.actors[i].kind;
-        if(kind.size==5 && *kind.data=='E') env.assign(reinterpret_cast<const char*>(kind.data),kind.size);
+        auto& obj=objects.emplace_back(world.actors[i]);
+        if(obj.visible) scene.load(obj.kind);
     }
-    scene.load(env);
     std::printf("textures=%zu\n",scene.textureCount());
     if(headless) world.signal("panel");
     using Clock=std::chrono::steady_clock;
     auto start=Clock::now();
-    float cx=0,cy=-.1f;
+    float cx=0,cy=-.19f,zoom=1.09f;
     while(!(headless || smoke) || world.ticks<300){
         if(host){
             auto input=host->poll();
             if(input.quit) break;
             if(input.activate) world.signal("panel");
-            cx+=input.dx*.01f;
-            cy+=input.dy*.01f;
+            float nextZoom=std::clamp(zoom+.16f*input.zoom,.75f,4.0f);
+            cx*=nextZoom/zoom;
+            cy*=nextZoom/zoom;
+            zoom=nextZoom;
+            cx+=input.dx*.02f;
+            cy+=input.dy*.02f;
         }
         world.tick();
         if(host){
-            host->begin(engine::camera(cx,cy,1));
-            scene.draw(env,engine::pose());
+            host->begin(engine::camera(cx,cy,zoom));
+            for(unsigned i=0;i<world.count;++i){
+                const auto& obj=objects[i];
+                if(obj.visible) scene.draw(obj.kind,obj.matrix(),world.actors[i].active?.7f:0);
+            }
             if(smoke && world.ticks==60) host->capture("frame.bmp");
             host->present();
         }

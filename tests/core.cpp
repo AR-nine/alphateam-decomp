@@ -37,6 +37,11 @@ int main() {
     const hal::Bytes data{reinterpret_cast<const uint8_t*>(puzzle), sizeof puzzle - 1};
     CHECK(!w.parse({}));
     CHECK(w.parse(data) && w.count == 2 && w.actors[0].x == -8);
+    engine::Instance actor(w.actors[0]);
+    CHECK(actor.visible && actor.matrix()[12]==-8 && actor.matrix()[13]==2);
+    actor.angle=1.57079633f;
+    auto facing=actor.matrix();
+    CHECK(facing[1]<-.9999f && facing[4]>.9999f);
     CHECK(!w.signal("missing") && w.signal("START"));
     w.tick();
     CHECK(!w.solved && w.actors[1].pending);

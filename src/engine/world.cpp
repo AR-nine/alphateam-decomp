@@ -43,13 +43,18 @@ bool World::parse(Bytes puz){
         a.tag=a.target={};
         a.pending=a.active=a.goal=a.locked=false;
         a.age=0;
-        a.x=coordinate(take());
-        a.y=coordinate(take());
-        a.z=coordinate(take());
-        for(int i=0;i<4;i++) if(!take()) return false;
+        a.invisible=false;
+        for(auto& value:a.transform){
+            value=take();
+            if(!value) return false;
+        }
+        a.x=coordinate(a.transform[0]);
+        a.y=coordinate(a.transform[1]);
+        a.z=coordinate(a.transform[2]);
         while(row){
             auto type=take(),key=take(),value=take();
             if(equal(type,"I") && equal(key,"Locked")) a.locked=coordinate(value)!=0;
+            if(equal(type,"I") && equal(key,"Invisible")) a.invisible=coordinate(value)!=0;
             if(!equal(type,"S")) continue;
             if(equal(key,"Activate")) a.target=value;
             if(equal(key,"Tagname")) a.tag=value;

@@ -7,6 +7,13 @@ namespace engine {
 using hal::Matrix;
 using hal::Vertex;
 Matrix pose(float x=0,float y=0,float z=0,float angle=0,float ax=0,float ay=0,float az=1);
+struct Instance {
+    std::string kind;
+    float x,y,z,angle,ax,ay,az;
+    bool visible;
+    explicit Instance(const Actor& actor);
+    Matrix matrix() const {return pose(x,y,z,-angle,ax,ay,az);}
+};
 Matrix multiply(const Matrix&,const Matrix&);
 Matrix camera(float x,float y,float zoom);
 struct Batch {

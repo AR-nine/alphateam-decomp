@@ -5,6 +5,8 @@ using hal::Bytes;
 struct Actor {
     Bytes kind,name,tag,target;
     int x,y,z;
+    Bytes transform[7];
+    bool invisible;
     bool locked,pending,active,goal;
     uint32_t age;
 };
