@@ -1,6 +1,7 @@
 #pragma once
 #include "toolbox.hpp"
 #include "menu.hpp"
+#include "settings.hpp"
 namespace engine {
 class Hud {
     hal::IRenderer& renderer;
@@ -28,6 +29,7 @@ public:
         float u=(x+1)*576-166,v=(1-y)*360;
         return u>=0 && u<800 && int(u)%160<154 && v>=6 && v<42?int(u)/160:-1;
     }
+    void settings(const Settings&,const hal::Host&);
     void fade(float);
     void marker(const Toolbox&,const Matrix&,bool);
     const Profile* profile=nullptr;

@@ -45,6 +45,7 @@ public:
         for(int i=0;i<ButtonCount;++i)
             if((mapped?int(codes[i]):map.buttons[i])==button) it->second.taps|=1u<<i;
     }
+    void deadzone(int n){map.dead=n;}
     int deadzone() const {return map.dead;}
     Pad sample(std::vector<DeviceState>& states){
         const auto native=states.size();

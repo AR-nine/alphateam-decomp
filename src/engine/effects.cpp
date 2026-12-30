@@ -49,7 +49,7 @@ void Effects::update(const Mission& m,const Toolbox& box,const std::vector<Insta
     for(unsigned i=0;i<items.size();++i){
         const auto& o=items[i];
         if(!o.visible) continue;
-        if(o.kind[0]=='E'){
+        if(particles && o.kind[0]=='E'){
             auto model=scene.model(o.kind);
             if(!model) continue;
             for(auto& [mat,b]:model->batches){
@@ -68,14 +68,14 @@ void Effects::update(const Mission& m,const Toolbox& box,const std::vector<Insta
             continue;
         }
         bool agent=o.kind[0]=='T';
-        if(agent || o.kind[0]=='U'){
+        if(shadows && (agent || o.kind[0]=='U')){
             float floor=o.z-260;
             for(auto& p:box.platforms())
                 if(p.contains(o.x,o.y) && p.z<=o.z+4) floor=std::max(floor,p.z);
             if(floor==o.z-260) floor=o.z;
             disc(o.x+9,o.y+7,floor+3,agent?72:58,0x080819,.82f);
         }
-        if(m.data().actors[i].active && !agent){
+        if(particles && m.data().actors[i].active && !agent){
             light(o.x,o.y,o.z+40,.52f);
             for(int j=0;j<6;++j){
                 float f=std::fmod(t*1.6f+j*.17f,1.f);

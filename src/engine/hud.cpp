@@ -398,6 +398,80 @@ void Hud::picture(std::string key,float x,float y,float w,float h){
     quad(rect,x,y,w,h,0xffffff,0,0,1,1);
     renderer.overlay(texture,rect);
 }
+void Hud::settings(const Settings& s,const hal::Host& host){
+    using namespace hal;
+    const auto& p=*profile;
+    auto tr=[&](const char* ru,const char* en){return p.russian?cp1251(ru):std::string(en);};
+    panels.clear();letters.clear();
+    quad(panels,0,0,1152,720,ink,0,0,0,0,.94f);
+    text(42,48,28,gold,tr("РАСШИРЕННЫЕ НАСТРОЙКИ","ADVANCED SETTINGS"));
+    std::string tabs[]={tr("1   УПРАВЛЕНИЕ","1   CONTROLS"),tr("2   ГРАФИКА","2   VIDEO"),tr("3   ЗВУК","3   AUDIO")};
+    for(int j=0;j<3;++j){
+        plate(36+j*360,70,354,50,j==s.tab);
+        text(56+j*360,103,22,j==s.tab?gold:white,tabs[j]);
+    }
+    const char* en[]={"Deadzone","Stick speed","Mouse speed","Invert X","Invert Y","Scan devices",
+        "Cursor left","Cursor right","Cursor up","Cursor down","Orbit left","Orbit right","Tilt up","Tilt down",
+        "Zoom out","Zoom in","Select / place","Remove","Rotate","Link","Polarity","Start / stop","Reset","Next agent","Pause",
+        "Resolution","Window mode","VSync","MSAA (restart)","Fog distance","Shadows","Particles","UI scale","Scene effects",
+        "Master","Music","Sound effects","Video","Language","Mute music"};
+    const char* ru[]={"Мёртвая зона","Стики","Мышь","Инверсия X","Инверсия Y","Пересканировать",
+        "Курсор влево","Курсор вправо","Курсор вверх","Курсор вниз","Орбита влево","Орбита вправо","Наклон вверх","Наклон вниз",
+        "Отдалить","Приблизить","Выбрать / поставить","Убрать","Повернуть","Соединить","Полярность","Пуск / стоп","Сброс","Следующий агент","Пауза",
+        "Разрешение","Режим окна","VSync","MSAA (перезапуск)","Дальность тумана","Тени","Частицы","Масштаб интерфейса","Эффекты сцены",
+        "Общая","Музыка","Эффекты","Видео","Язык","Без музыки"};
+    auto toggle=[&](bool on){return on?tr("ВКЛ","ON"):tr("ВЫКЛ","OFF");};
+    for(int j=0;j<s.rows();++j){
+        int x=36+j/13*540,y=132+j%13*32,k=j+(s.tab==0?0:s.tab==1?25:34);
+        if(j==s.row) plate(x,y,532,32,true);
+        text(x+14,y+22,18,j==s.row?gold:white,tr(ru[k],en[k]));
+        std::string value;
+        if(k==5) value=">>";
+        else if(k>=6 && k<25){
+            int b=p.options.bindings[k-6];
+            const char* buttons[]={"A","B","X","Y","Back","Start","LB","RB","LS","RS","Up","Down","Left","Right"};
+            const char* axes[]={"LX","LY","RX","RY","LT","RT"};
+            if(s.capture && j==s.row) value=tr("Нажмите...","Press...");
+            else if(!b) value=tr("Стандарт","Default");
+            else if(b<512) value=host.keyName(b);
+            else if(b<550) value=std::string("Pad ")+buttons[b-520];
+            else value=std::string(axes[(b-550)/2])+(b%2?"+":"-");
+        }else if(k==33) value=toggle(p.effects);
+        else if(k==34) value=std::to_string(p.volume)+"%";
+        else if(k==38) value=p.russian?"RU":"EN";
+        else if(k==39) value=toggle(p.mute);
+        else {
+            int option=k<5?Dead+k:k<33?k-25:Music+k-35;
+            int v=p.options.v[option];
+            if(option==Resolution) value=std::to_string(Options::widths[v])+" x "+std::to_string(Options::heights[v]);
+            else if(option==Mode) value=v==0?tr("Оконный","Window"):v==1?tr("Без рамки","Borderless"):tr("Полный экран","Fullscreen");
+            else if(option==Msaa) value=v?std::to_string(1<<v)+"x":"-";
+            else value=Options::high[option]==1?toggle(v):std::to_string(v)+"%";
+        }
+        text(x+324,y+22,17,cyan,value);
+    }
+    if(!s.tab){
+        auto& devices=host.devices();
+        plate(36,565,1074,84);
+        if(devices.empty()) text(55,615,20,gold,tr("Нет контроллеров","No controllers"));
+        else {
+            unsigned n=s.device%devices.size();
+            auto& d=devices[n];
+            auto& a=d.state;
+            std::string names;
+            for(unsigned j=0;j<devices.size();++j) names+=(j==n?" > ":"   ")+devices[j].name.substr(0,32);
+            paragraph(48,568,1040,34,17,gold,names);
+            auto val=[](float v){return std::to_string(int(100*v));};
+            text(58,632,18,white,"LX "+val(a.lx)+"     LY "+val(a.ly)+"     RX "+val(a.rx)+"     RY "+val(a.ry)+
+                "     LT "+val(a.lt)+"     RT "+val(a.rt)+"     BUTTONS "+std::to_string(a.down));
+        }
+    }
+    plate(888,658,220,48);
+    text(930,689,19,gold,tr("ESC   НАЗАД","ESC   BACK"));
+    text(42,688,17,white,s.capture?tr("Клавиша, кнопка или ось    Esc отменить","Key, button or axis    Esc cancel"):
+        tr("ЛКМ / ПКМ   Изменить     ПКМ   Снять назначение     LB / RB   Вкладки","Left / right click   Adjust     Right click   Unbind     LB / RB   Tabs"));
+    chrome();flush();
+}
 void Hud::fade(float opacity){
     panels.clear();
     quad(panels,0,0,1152,720,0,0,0,0,0,std::clamp(opacity,0.f,1.f));

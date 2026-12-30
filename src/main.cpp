@@ -92,7 +92,18 @@ int main(int argc,char** argv) try {
             std::fprintf(stderr,"Cannot load profile. Leaving existing file untouched.\n");
             savePath.clear();
         }
-        host->volume(profile.volume);
+#ifdef DESKTOP
+        if(int msaa=profile.options.v[hal::Msaa]){
+            host.reset();
+            try {host=hal::desktop(requested.c_str(),1<<msaa);}
+            catch(const std::exception& e){
+                std::fprintf(stderr,"MSAA unavailable: %s\\n",e.what());
+                host=hal::desktop(requested.c_str());
+                profile.options.v[hal::Msaa]=0;
+            }
+        }
+#endif
+        host->configure(profile.options,profile.volume);
     }
     auto persist=[&](){
         if(!savePath.empty() && !hal::writeProfile(savePath,profile.encode())) std::fprintf(stderr,"Cannot save profile\n");
@@ -233,6 +244,8 @@ int main(int argc,char** argv) try {
         auto start=Clock::now();
         engine::Headquarters hq(resources.get("Etc.pac",levelName));
         engine::Gamepad gamepad;
+        engine::Settings settings;
+        engine::Remap remap;
         engine::Orbit orbit(world,objects);
         engine::Menu menu(levels);
         std::string lastTitle,lastMusic;
@@ -241,6 +254,8 @@ int main(int argc,char** argv) try {
         unsigned showcaseTick=0;
         auto drawScene=[&](){
             auto view=orbit.view();
+            fx.shadows=profile.options.v[hal::Shadows];
+            fx.particles=profile.options.v[hal::Particles];
             if(enhanced) fx.update(*mission,toolbox,objects,scene);
             host->environment(enhanced?fx.air:hal::Atmosphere{});
             if(levels[current]=="MM.PUZ"){
@@ -262,8 +277,10 @@ int main(int argc,char** argv) try {
                 if(obj.visible) scene.draw(obj.kind,obj.matrix(),selected || (scene.hover==0 && obj.kind=="T0011") || (scene.hover==1 && obj.kind=="T0001")?1.f:world.actors[i].active?.7f:0,playback);
             }
             if(enhanced) host->effects(fx.triangles);
+            host->scaleOverlay(false);
             if(panel.screen==Screen::Game && !menu.open) hud->marker(toolbox,view,mission->state()==engine::Phase::Planning);
             if(debug || !toolbox.route.empty()) hud->wires(*mission,toolbox,objects,view);
+            host->scaleOverlay(true);
             if(panel.screen==Screen::Game && !menu.open) hud->draw(levelName,*mission,toolbox,objects);
         };
         auto soundtrack=[&](){
@@ -313,8 +330,10 @@ int main(int argc,char** argv) try {
                 }
                 if((!automatic && !tour) || padPreview){
                     bool browsing=menu.open || panel.screen!=Screen::Game;
+                    if(!browsing) remap.prepare(input,profile.options);
                     gamepad.update(input,browsing,toolbox.selected>=0,!toolbox.route.empty() || toolbox.linkMode,
                                    mission->state()==engine::Phase::Running);
+                    if(!browsing) remap.finish(input,profile.options);
                     hud->pad=input.usingPad;
                     if(input.usingPad && menu.open){
                         input.reset=input.pad.hit(hal::West);
@@ -322,6 +341,19 @@ int main(int argc,char** argv) try {
                     }
                 }
                 if(input.quit) return automatic || tour?2:0;
+                float scale=profile.options.v[hal::Scale]*.01f;
+                float worldX=input.x,worldY=input.y;
+                input.x/=scale;input.y/=scale;
+                if(panel.screen==Screen::Settings){
+                    if(settings.update(input,profile,*host)){
+                        host->configure(profile.options,profile.volume);
+                        persist();
+                    }
+                    if(settings.exit){panel.show(Screen::Headquarters);continue;}
+                    soundtrack();drawScene();hud->settings(settings,*host);present();
+                    std::this_thread::sleep_for(std::chrono::milliseconds(12));
+                    continue;
+                }
                 if(!automatic && !menu.open && panel.screen==Screen::Game){
                     hud->hot=engine::Hud::hit(input.x,input.y);
                     if(input.click && hud->hot>=0){
@@ -359,7 +391,7 @@ int main(int argc,char** argv) try {
                             hud->cursorX=input.x;hud->cursorY=input.y;
                             float x=(1+input.x)*576,y=(1-input.y)*360;
                             int target=y>=630 && y<706 && x>=96 && x<1056?int((x-96)/240):
-                                hq.pick(scene,objects,input.x,input.y);
+                                hq.pick(scene,objects,worldX,worldY);
                             if(target>=0) panel.selected=target;
                             if(input.click) pick=target;
                         }
@@ -369,18 +401,8 @@ int main(int argc,char** argv) try {
                         if(pick==0){selectLevel("M0010.PUZ",Screen::Brief);break;}
                         if(pick==1) input.menu=true;
                         else input.menu=false;
-                        if(pick==2) panel.show(Screen::Settings);
+                        if(pick==2){panel.show(Screen::Settings);continue;}
                         if(pick==3) return 0;
-                    }else if(state==Screen::Settings){
-                        if(pick==0 || (panel.selected==0 && input.horizontal)){
-                            profile.volume=(profile.volume+(input.horizontal<0?100:5))%105;
-                            host->volume(profile.volume);
-                            persist();
-                        }
-                        if(pick==1){enhanced=!enhanced;persist();}
-                        if(pick==2){profile.russian=!profile.russian;persist();}
-                        if(input.menu || pick==3) panel.show(Screen::Headquarters);
-                        input.menu=false;
                     }else{
                         if(pick==2){selectLevel("MM.PUZ",Screen::Headquarters);break;}
                         if(state==Screen::Victory && pick==0){
@@ -406,7 +428,10 @@ int main(int argc,char** argv) try {
                             if(state==Screen::Headquarters && !showcaseTick){
                                 host->capture("hq.bmp");present();showcaseTick=385;continue;
                             }
-                            if(state==Screen::Headquarters){host->capture("hq-motion.bmp");selectLevel("M1010.PUZ",Screen::Brief);}
+                            if(state==Screen::Headquarters){host->capture("hq-motion.bmp");
+                                settings.row=10;settings.capture=true;
+                                drawScene();hud->settings(settings,*host);host->capture("settings.bmp");
+                                selectLevel("M1010.PUZ",Screen::Brief);}
                             else {host->capture("brief.bmp");present();return 0;}
                             present();break;
                         }
@@ -437,8 +462,10 @@ int main(int argc,char** argv) try {
                     }
                     if(panel.screen!=Screen::Game) continue;
                     start+=Clock::now()-pauseStart;
-                    input={};
+                    input={};worldX=worldY=0;
                 }
+                bool overRack=std::abs(input.x)<=1 && input.y>=-1 && input.y<=-.70555f;
+                if(!overRack){input.x=worldX;input.y=worldY;}
                 if(input.page && !automatic){fadeOut();page=input.page;break;}
                 {
                     if(input.reset) mission->reset();
@@ -450,7 +477,9 @@ int main(int argc,char** argv) try {
                         }
                     }
                     if(!automatic){
-                        toolbox.handle(input,orbit.view());
+                        auto action=input;
+                        if(!overRack && worldY<=-.70555f) action.click=action.remove=action.rotate=false;
+                        toolbox.handle(action,orbit.view());
                         rejected=toolbox.invalid && (input.click || input.put);
                     }
                     if(input.activate){
@@ -458,6 +487,7 @@ int main(int argc,char** argv) try {
                         else mission->reset();
                     }
                 }
+                if(overRack){input.x=worldX;input.y=worldY;}
                 orbit.step(input,objects,mission->state()==engine::Phase::Running);
                 toolbox.preview(input,orbit.view());
                 hud->cursorX=input.x;hud->cursorY=input.y;

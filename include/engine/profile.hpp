@@ -1,9 +1,11 @@
 #pragma once
+#include "hal/options.hpp"
 #include <map>
 #include <string>
 #include <vector>
 namespace engine {
 struct Profile {
+    hal::Options options;
     bool russian=true,effects=true,mute=false;
     int volume=75;
     std::map<std::string,int> stars;

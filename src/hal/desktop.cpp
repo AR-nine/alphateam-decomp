@@ -80,6 +80,7 @@ uniform sampler2D albedo,lightmap;
 uniform float glow,seconds;
 uniform int surface;
 uniform vec4 fog,lights[8];
+uniform float distanceScale;
 in vec3 pos;
 uniform int hud;
 in vec2 uv,lm;
@@ -100,7 +101,7 @@ void main(){
     }
     if(surface==2) lit+=s.rgb*0.38;
     if(surface==3) s.a*=0.16;
-    float amount=smoothstep(.09,.8,gl_FragCoord.z)*fog.w*.67;
+    float amount=smoothstep(.09,.8,1.0-(1.0-gl_FragCoord.z)*distanceScale)*fog.w*.67;
     color=vec4(mix(lit+glow*vec3(.15,.55,.26),fog.rgb,amount),s.a);
 })";
         program=proc<U>("glCreateProgram")();
@@ -192,6 +193,31 @@ void main(){
 };
 class Desktop final: public Host {
     SDL_Window* window=nullptr;
+    Options options;
+    bool scaling=false,configured=false;
+    void scaleOverlay(bool on) override {scaling=on;}
+    int master=75;
+    std::string keyName(int scan) const override {return SDL_GetScancodeName(SDL_Scancode(scan));}
+    void configure(const Options& next,int percent) override {
+        auto& v=next.v;
+        if(v[Resolution]!=options.v[Resolution] || v[Mode]!=options.v[Mode]){
+            SDL_SetWindowFullscreen(window,0);
+            int r=v[Resolution];
+            SDL_SetWindowSize(window,Options::widths[r],Options::heights[r]);
+            SDL_SetWindowPosition(window,SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED);
+            if(v[Mode]){
+                SDL_DisplayMode mode{};
+                mode.w=Options::widths[r];mode.h=Options::heights[r];
+                SDL_SetWindowDisplayMode(window,&mode);
+                if(SDL_SetWindowFullscreen(window,v[Mode]==1?SDL_WINDOW_FULLSCREEN_DESKTOP:SDL_WINDOW_FULLSCREEN))
+                    std::fprintf(stderr,"Fullscreen: %s\n",SDL_GetError());
+            }
+        }
+        if((v[Vsync]!=options.v[Vsync] || !configured) && SDL_GL_SetSwapInterval(v[Vsync])) std::fprintf(stderr,"VSync: %s\n",SDL_GetError());
+        controllers.deadzone(v[Dead]*32767/100);
+        configured=true;options=next;
+        volume(percent);
+    }
     Controllers controllers;
     NativePads native;
     PadBridge bridge;
@@ -218,7 +244,7 @@ class Desktop final: public Host {
     }
     unsigned movieBytes() const override {return mixed.load(std::memory_order_relaxed);}
 public:
-    void init(const char* levelName){
+    void init(const char* levelName,int msaa){
         SDL_SetMainReady();
         SDL_SetHintWithPriority(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"0",SDL_HINT_DEFAULT);
 #ifdef _WIN32
@@ -234,6 +260,8 @@ public:
 #endif
         std::printf("SDL video ready\n");
         SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24);
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS,msaa?1:0);
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES,msaa);
         window=SDL_CreateWindow((std::string("Alpha | ")+levelName+" | PUZ viewer").c_str(),0x2fff0000,0x2fff0000,1152,720,6|SDL_WINDOW_RESIZABLE);
         if(!window || !(context=SDL_GL_CreateContext(window))) throw std::runtime_error(SDL_GetError());
         std::printf("OpenGL %s\n",proc<const char*,U>("glGetString")(0x1F02));
@@ -266,8 +294,9 @@ public:
     }
     void volume(int percent) override {
         if(!sound) return;
-        Mix_Volume(-1,128*percent/100);
-        Mix_Volume(0,32*percent/100);
+        master=percent;
+        Mix_Volume(-1,128*percent*options.v[Sfx]/10000);
+        Mix_Volume(0,32*percent*options.v[Music]/10000);
     }
     void title(const char* text) override { SDL_SetWindowTitle(window,text); }
     void clearScene() override {if(sound) Mix_HaltChannel(-1);gl->clear();}
@@ -284,6 +313,7 @@ public:
             if(event.type==SDL_MOUSEWHEEL) result.zoom+=event.wheel.y;
             if(event.type==SDL_QUIT) result.quit=true;
             if(event.type==SDL_KEYDOWN && !event.key.repeat){
+                result.scan=int(event.key.keysym.scancode);
                 auto key=event.key.keysym.sym;
                 if(key>=SDLK_1 && key<=SDLK_9) result.slot=key-SDLK_0;
                 if(key==SDLK_TAB) result.cycle=event.key.keysym.mod & KMOD_SHIFT?-1:1;
@@ -347,7 +377,9 @@ public:
             SDL_GetWindowSize(window,&w,&h);
             result.x=2.f*x/w-1;result.y=1-2.f*y/h;
         }
-        auto k=SDL_GetKeyboardState(nullptr);
+        int count=0;
+        auto k=SDL_GetKeyboardState(&count);
+        std::copy_n(k,std::min(count,512),result.keys.begin());
         result.dx=(k[SDL_SCANCODE_LEFT]||k[SDL_SCANCODE_A])-(k[SDL_SCANCODE_RIGHT]||k[SDL_SCANCODE_D]);
         result.dy=(k[SDL_SCANCODE_DOWN]||k[SDL_SCANCODE_S])-(k[SDL_SCANCODE_UP]||k[SDL_SCANCODE_W]);
         result.held=(k[SDL_SCANCODE_E]||k[SDL_SCANCODE_PERIOD])-(k[SDL_SCANCODE_Q]||k[SDL_SCANCODE_COMMA]);
@@ -371,6 +403,7 @@ public:
         if(!b) return true;
         if(b.size<=18 || word(b.data)!=0x20001 || word(b.data+4)!=22050 ||
            word(b.data+12)!=0x100004 || (b.size-18)%4) return false;
+        Mix_Volume(0,32*master*options.v[repeat?Music:Movie]/10000);
         loop=Mix_QuickLoad_RAW(const_cast<uint8_t*>(b.data+18),b.size-18);
         mixed=0;
         if(!repeat && !Mix_RegisterEffect(0,countAudio,nullptr,this)) return false;
@@ -409,6 +442,7 @@ public:
     void environment(const Atmosphere& a) override {
         glClearColor(a.sky[0],a.sky[1],a.sky[2],1);
         auto send=proc<void,int,int,const float*>("glUniform4fv");
+        gl->scalar(proc<int,U,const char*>("glGetUniformLocation")(gl->program,"distanceScale"),options.v[Fog]*.01f);
         send(gl->haze,1,a.fog.data());
         send(gl->points,8,a.lights.data());
         gl->scalar(gl->clockTime,a.time);
@@ -418,7 +452,14 @@ public:
         glDepthMask(type==3 || type==4?GL_FALSE:GL_TRUE);
     }
     void effects(const std::vector<Vertex>& vertices) override {stream(0,vertices,true);}
-    void overlay(unsigned texture,const std::vector<Vertex>& vertices) override {stream(texture,vertices,false);}
+    void overlay(unsigned texture,const std::vector<Vertex>& vertices) override {
+        if(!scaling || options.v[Scale]==100 || (vertices.size()==6 && vertices.front().x==-1 && std::abs(vertices.front().y)==1)){
+            stream(texture,vertices,false);return;
+        }
+        auto scaled=vertices;
+        for(auto& v:scaled){v.x*=options.v[Scale]*.01f;v.y*=options.v[Scale]*.01f;}
+        stream(texture,scaled,false);
+    }
     void stream(unsigned texture,const std::vector<Vertex>& vertices,bool world) {
         if(vertices.empty()) return;
         if(gl->stream<0) gl->stream=int(gl->geometry(vertices));
@@ -486,9 +527,9 @@ public:
         if(status) throw std::runtime_error(SDL_GetError());
     }
 };
-std::unique_ptr<Host> desktop(const char* levelName){
+std::unique_ptr<Host> desktop(const char* levelName,int samples){
     auto app=std::make_unique<Desktop>();
-    app->init(levelName);
+    app->init(levelName,samples);
     return app;
 }
 }

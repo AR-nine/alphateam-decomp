@@ -22,6 +22,12 @@ std::string Profile::encode() const {
         out<<'"'<<entry.first<<'"';
         first=false;
     }
+    auto array=[&](const char* key,const auto& a){
+        out<<"],\n  \""<<key<<"\": [";
+        for(unsigned i=0;i<a.size();++i) out<<(i?", ":"")<<a[i];
+    };
+    array("options",options.v);
+    array("bindings",options.bindings);
     out<<"]\n}\n";
     return out.str();
 }
@@ -75,6 +81,15 @@ bool jsonProfile(const std::string& data,Profile& p){
         else if(key=="effects"){if(!in.boolean(p.effects)) return false;}
         else if(key=="mute"){if(!in.boolean(p.mute)) return false;}
         else if(key=="stars"){if(!in.number(total) || total>51) return false;}
+        else if(key=="options" || key=="bindings"){
+            auto array=[&](auto& a){
+                if(!in.take("[")) return false;
+                for(unsigned i=0;i<a.size();++i)
+                    if((i && !in.take(",")) || !in.number(a[i])) return false;
+                return in.take("]");
+            };
+            if(!(key=="options"?array(p.options.v):array(p.options.bindings)) || !p.options.valid()) return false;
+        }
         else if(key=="completed"){
             if(!in.take("[")) return false;
             if(!in.take("]")){
@@ -87,7 +102,7 @@ bool jsonProfile(const std::string& data,Profile& p){
     }while(in.take(","));
     if(!in.take("}")) return false;
     in.ws();
-    return in.input.empty() && keys.size()==7 && int(p.stars.size())==total;
+    return in.input.empty() && keys.size()==7+keys.count("options")+keys.count("bindings") && int(p.stars.size())==total;
 }
 }
 bool Profile::decode(const std::string& data){
