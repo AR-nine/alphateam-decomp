@@ -8,6 +8,7 @@ class Mission {
     struct Walker {
         unsigned id,node,target,steps=0,wait=0,travel=0;
         int heading;
+        std::vector<std::pair<unsigned,int>> turns;
         bool stopped=false,jump=false,waiting=false;
         unsigned stalled=0,obstructed=0,carrier=512;
         float x=0,y=0,z=0,distance=0;

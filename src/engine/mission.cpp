@@ -171,13 +171,22 @@ void Mission::select(unsigned i){
 void Mission::apply(const World& plan){
     if(phase!=Phase::Planning) return;
     world.wire(plan);
+    auto hasName=[](const World& w,Bytes id){
+        if(!id) return false;
+        std::string name(reinterpret_cast<const char*>(id.data),id.size);
+        for(unsigned j=0;j<w.count;++j) if(hal::equal(w.actors[j].name,name.c_str())) return true;
+        return false;
+    };
+    std::vector<bool> used(plan.count);
     for(unsigned i=0;i<world.count;++i){
         bool passenger=world.actors[i].parent<world.count && layout[i].kind[0]=='T';
         if(!passenger && (world.actors[i].locked || layout[i].kind[0]!='U')) continue;
         unsigned same=0,other=0,only=0;
-        for(auto& item:layout) if(item.kind==layout[i].kind) ++same;
+        bool renamed=!hasName(plan,world.actors[i].name);
+        for(unsigned j=0;j<world.count;++j)
+            if(layout[j].kind==layout[i].kind && (!renamed || !hasName(plan,world.actors[j].name))) ++same;
         for(unsigned j=0;j<plan.count;++j){
-            if(hal::equal(plan.actors[j].kind,layout[i].kind.c_str())){++other;only=j;}
+            if(hal::equal(plan.actors[j].kind,layout[i].kind.c_str()) && (!renamed || !hasName(world,plan.actors[j].name))){++other;only=j;}
             auto name=plan.actors[j].name;
             std::string key(reinterpret_cast<const char*>(name.data),name.size);
             if(!name || !hal::equal(world.actors[i].name,key.c_str())) continue;
@@ -190,10 +199,22 @@ void Mission::apply(const World& plan){
                 break;
             }
         }
-        // Some re-saved plans rename a unique device. Never guess between duplicates.
+        // Re-saved groups can rename identical rockers. Pair by closest pivot,
+        // reserving each solution object once. Do not infer wired identities.
+        if(renamed && same==other && same>1 && layout[i].kind=="U0206"){
+            float best=1e9f;
+            for(unsigned j=0;j<plan.count;++j){
+                auto& candidate=plan.actors[j];
+                if(used[j] || hasName(world,candidate.name) || !hal::equal(candidate.kind,"U0206")) continue;
+                float distance=std::hypot(layout[i].x-candidate.x,layout[i].y-candidate.y);
+                if(distance<best){best=distance;only=j;}
+            }
+            if(best<1e9f){used[only]=true;same=other=1;}
+        }
         if(same==1 && other==1){
             layout[i]=objects[i]=Instance(plan.actors[only]);
             world.actors[i].negative=plan.actors[only].negative;
+            world.actors[i].stored=false;
         }
     }
 }
@@ -223,8 +244,10 @@ void Mission::build(){
             for(unsigned j=0;j<world.count;++j){
                 auto& a=layout[i];auto& b=layout[j];
                 if(!contact(b.kind) || !b.visible) continue;
-                float reach=(spring(a.kind) || a.kind=="U0188" || a.kind=="U0186")?432:((a.kind=="U0164" || b.kind=="U0164")?180:76);
-                float delta=along(a,b,d,18);
+                float reach=(spring(a.kind) || a.kind=="U0188" || a.kind=="U0186" || a.kind=="U0209")?432:((a.kind=="U0164" || b.kind=="U0164")?180:76);
+                // A seesaw pivot is 60 units from the end struck by a jumper.
+                bool rocker=b.kind=="U0206" || b.kind=="U0027";
+                float delta=along(a,b,d,rocker && spring(a.kind)?66:18);
                 if(delta<=1 || delta>=best) continue;
                 if(b.z-a.z>reach && b.z-a.z<=180){
                     for(auto& ladder:layout){
@@ -233,7 +256,16 @@ void Mission::build(){
                         if(t>0 && t<delta){reach=180;break;}
                     }
                 }
-                if(b.z-a.z>reach || a.z-b.z>std::max(reach,180.f)) continue;
+                if(a.kind=="U0177" && b.z<a.z-60 && delta<360 && (b.kind=="U0023" || b.kind=="U0177" || arrow(b.kind))){
+                    bool landing=false;
+                    for(auto& pad:layout){
+                        if(!pad.visible || !contact(pad.kind) || pad.z<=a.z || pad.z-a.z>reach) continue;
+                        float dist=along(a,pad,d,18);
+                        if(dist>delta && dist<=640) landing=true;
+                    }
+                    if(landing) continue;
+                }
+                if(b.z-a.z>reach || a.z-b.z>std::max(reach,arrow(b.kind)?216.f:180.f)) continue;
                 if(delta>1 && delta<best){edges[i][d]=j;best=delta;}
             }
         }
@@ -250,15 +282,15 @@ void Mission::laser(unsigned i){
             auto& b=layout[j];
             if(!b.visible) continue;
             if(!objects[j].visible) continue;
-            if(!mirror(b.kind) && b.kind!="OG0018B" && b.kind!="U0166" && !breakable(b.kind)) continue;
+            if(!mirror(b.kind) && b.kind!="OG0018B" && b.kind!="U0166" && b.kind!="U0209" && !breakable(b.kind)) continue;
             if(vertical){
-                if(b.kind!="U0132" || std::hypot(b.x-layout[i].x,b.y-layout[i].y)>48) continue;
+                if(b.kind!="U0132" || std::hypot(b.x-layout[i].x,b.y-layout[i].y)>68) continue;
                 float diff=(b.z-layout[i].z)*vertical;
                 if(diff>1 && diff<best){hit=j;best=diff;}
                 continue;
             }
             float t=along(layout[i],b,d,32);
-            if(t>1 && t<best && std::abs(b.z-layout[i].z)<80){hit=j;best=t;}
+            if(t>1 && t<best && std::abs(b.z-layout[i].z)<(b.kind=="U0209"?160:80)){hit=j;best=t;}
         }
         if(hostile && !vertical){
             auto& a=layout[i];
@@ -387,13 +419,27 @@ void Mission::advance(Walker& w){
             aim(other,edges[w.node][other.heading]);
         }
     }
-    if(arrow(b.kind)){w.heading=direction(b);emit(Cue::Tile);}
-    else if(w.jump) emit(Cue::Jump);
+    if(arrow(b.kind)){
+        if(!world.actors[w.node].active){
+            w.turns.emplace_back(w.node,w.heading);
+            w.heading=direction(b);emit(Cue::Tile);
+        }else if(edges[w.node][w.heading]==world.count){
+            // A return from a dead-end switch resumes the approach lane.
+            for(auto [id,approach]:w.turns) if(id==w.node) w.heading=approach;
+        }
+    }
+    else if(w.jump){
+        if((b.kind=="U0206" || b.kind=="U0027") && edges[w.node][w.heading]==world.count){
+            int axis=direction(b)^(world.actors[w.node].negative?2:0);
+            if(edges[w.node][axis]!=world.count) w.heading=axis;
+        }
+        emit(Cue::Jump);
+    }
     else if(b.kind=="U0181"){w.heading=direction(b)^(world.actors[w.node].negative?2:0);emit(Cue::Belt);}
     else if(world.actors[w.node].target || emitter(b.kind) || b.kind=="U0045" || b.kind=="U0175"){
         emit(Cue::Button);w.wait=15;return;
     }
-    if(edges[w.node][w.heading]==world.count && world.actors[w.id].solver && launcher(b.kind)){
+    if(edges[w.node][w.heading]==world.count && world.actors[w.id].solver && (launcher(b.kind) || world.solved)){
         w.waiting=true;return;
     }
     aim(w,edges[w.node][w.heading]);
@@ -513,6 +559,10 @@ void Mission::tick(){
         if(!a.age && layout[i].kind=="U0197A") explode(i);
         if(!a.age && emitter(layout[i].kind)) laser(i);
         if(a.goal){
+            // OG9998 marks a scripted objective, not a walk-through door.
+            if(phase==Phase::Running && layout[i].kind=="OG9998"){
+                phase=Phase::Complete;emit(Cue::Victory);return;
+            }
             if(!a.age) emit(Cue::Door);
             float t=std::min(1.f,(a.age+1)/30.f);
             objects[i].z=layout[i].z+180*t*t*(3-2*t);

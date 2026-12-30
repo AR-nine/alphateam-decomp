@@ -1,0 +1,30 @@
+"""Check every campaign trial against the iteration 5 regression baseline."""
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+BASELINE = set("1010 1020 1030 1040 1050 1060 1065 1070 1080 1085 1100 "
+               "2030 2040 2050 2100 2110 2160 3040 3050 4060".split())
+GAINS = set("1090 1140 2010 2020 3010 3070 3090 4010 4020 4040 4050".split())
+
+
+def check(log):
+    trials = re.findall(r"^trial M([1-4]\d{3})\.PUZ complete=([01]) ", log, re.M)
+    won = {key for key, ok in trials if ok == "1"}
+    ids = {key for key, ok in trials}
+    if len(ids) != 51 or len(trials) != 51 or "audited=111 incomplete=0" not in log:
+        raise ValueError("incomplete catalog")
+    for ep in "1234":
+        names = {key for key in ids if key.startswith(ep)}
+        print(ep, len(names), len(names & BASELINE), len(names & won), sorted(names - won))
+    print("total", len(ids), len(BASELINE), len(won))
+    lost = (BASELINE | GAINS) - won
+    if lost:
+        raise ValueError(f"regressions {sorted(lost)}")
+
+
+if __name__ == "__main__":
+    run = subprocess.run([str(Path(sys.argv[1]).resolve()), "--audit", sys.argv[2]],
+                         capture_output=True, check=True, timeout=90)
+    check(run.stdout.decode("utf-8", errors="replace"))

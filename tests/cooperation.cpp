@@ -15,6 +15,22 @@ int main(){
         for(unsigned i=0;i<world.count;++i) actors.emplace_back(world.actors[i]);
         return Mission(world,actors);
     };
+    auto objective=load(
+        "T0011;a;0;0;0;0;0;0;1;S;Solver;x;\n"
+        "OG0019B;press;0;-100;0;0;0;0;1;S;Activate;end;\n"
+        "OG9998;event;0;5000;0;0;0;0;1;I;Invisible;1;S;Tagname;end;S;Goal;x;\n");
+    objective.run();
+    for(int i=0;i<24;++i) objective.tick();
+    CHECK(objective.state()==Phase::Complete && objective.consume(Cue::Victory));
+    auto turn=load(
+        "T0011;a;0;0;0;0;0;0;1;S;Solver;x;\n"
+        "U0179;arrow;0;-60;0;1.5708;0;0;1;\n"
+        "U0175;drive;-60;-60;0;0;0;0;1;\n"
+        "OG0019B;press;0;-160;0;0;0;0;1;S;Activate;end;\n"
+        "OG0019A;door;0;-240;0;0;0;0;1;S;Tagname;end;S;Goal;x;\n");
+    turn.run();
+    for(int i=0;i<180;++i) turn.tick();
+    CHECK(turn.state()==Phase::Complete && world.actors[2].active);
     auto both=load(
         "T0011;runner;0;0;0;0;0;0;1;S;Solver;x;\n"
         "T0012;power;160;0;0;0;0;0;1;F;Momentum;1;\n"

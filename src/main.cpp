@@ -144,6 +144,16 @@ int main(int argc,char** argv) try {
         if(audit){
             for(int i=0;i<600;++i) mission->tick();
             std::printf("trial %s complete=%d state=%d\n",levelName,int(mission->state()==engine::Phase::Complete),int(mission->state()));
+            if(mission->state()!=engine::Phase::Complete){
+                std::printf("stop %s",levelName);
+                for(unsigned j=0;j<world.count;++j){
+                    auto& o=objects[j];
+                    if(o.kind.find("T001")==0)
+                        std::printf(" %s%s(%.0f,%.0f,%.0f)",o.kind.c_str(),world.actors[j].solver?"*":"",o.x,o.y,o.z);
+                    if(world.actors[j].goal) std::printf(" door%u/%u",world.actors[j].received,world.actors[j].required);
+                }
+                std::printf("\n");
+            }
             failures+=missing!=0;
             current=(current+1)%total;
             if(++visited==total){
