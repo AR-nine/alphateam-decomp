@@ -1,4 +1,5 @@
 #include "engine/orbit.hpp"
+#include "engine/gamepad.hpp"
 #include "engine/hud.hpp"
 #include "engine/effects.hpp"
 #include "hal/video.hpp"
@@ -228,6 +229,7 @@ int main(int argc,char** argv) try {
         }
         using Clock=std::chrono::steady_clock;
         auto start=Clock::now();
+        engine::Gamepad gamepad;
         engine::Orbit orbit(world,objects);
         engine::Menu menu(levels);
         std::string lastTitle,lastMusic;
@@ -259,7 +261,7 @@ int main(int argc,char** argv) try {
                 if(obj.visible) scene.draw(obj.kind,obj.matrix(),selected?1.f:world.actors[i].active?.7f:0,playback);
             }
             if(enhanced) host->effects(fx.triangles);
-            if(panel.screen==Screen::Game && !menu.open) hud->marker(toolbox,view);
+            if(panel.screen==Screen::Game && !menu.open) hud->marker(toolbox,view,mission->state()==engine::Phase::Planning);
             if(debug || !toolbox.route.empty()) hud->wires(*mission,toolbox,objects,view);
             if(panel.screen==Screen::Game && !menu.open) hud->draw(levelName,*mission,toolbox,objects);
         };
@@ -303,6 +305,16 @@ int main(int argc,char** argv) try {
         while(!automatic || world.ticks<300){
             if(host){
                 auto input=host->poll();
+                if(!automatic && !tour){
+                    bool browsing=menu.open || panel.screen!=Screen::Game;
+                    gamepad.update(input,browsing,toolbox.selected>=0,!toolbox.route.empty() || toolbox.linkMode,
+                                   mission->state()==engine::Phase::Running);
+                    hud->pad=input.usingPad;
+                    if(input.usingPad && menu.open){
+                        input.reset=input.pad.hit(hal::West);
+                        if(input.pad.hit(hal::North)){selectLevel("MM.PUZ",Screen::Headquarters);break;}
+                    }
+                }
                 if(input.quit) return automatic || tour?2:0;
                 if(!automatic && !menu.open && panel.screen==Screen::Game){
                     hud->hot=engine::Hud::hit(input.x,input.y);
@@ -329,6 +341,9 @@ int main(int argc,char** argv) try {
                         fadeOut();page=input.page;panel.show(Screen::Brief);break;
                     }
                     auto state=panel.screen;
+                    if(input.usingPad && input.menu && state!=Screen::Settings && state!=Screen::Headquarters){
+                        selectLevel("MM.PUZ",Screen::Headquarters);break;
+                    }
                     auto pick=panel.pick(input,int(panel.buttons(muted,enhanced,profile.russian,profile.volume).size()));
                     if(state==Screen::Headquarters){
                         if(pick==0){selectLevel("M0010.PUZ",Screen::Brief);break;}
@@ -407,7 +422,7 @@ int main(int argc,char** argv) try {
                 if(input.page && !automatic){fadeOut();page=input.page;break;}
                 {
                     if(input.reset) mission->reset();
-                    if(world.training && input.click && mission->state()==engine::Phase::Planning){
+                    if(world.training && !input.usingPad && input.click && mission->state()==engine::Phase::Planning){
                         float x=(input.x+1)*576,y=(1-input.y)*360;
                         if(x>=18 && x<548 && y>=65 && y<104){
                             input.click=false;
@@ -425,6 +440,7 @@ int main(int argc,char** argv) try {
                 }
                 orbit.step(input,objects,mission->state()==engine::Phase::Running);
                 toolbox.preview(input,orbit.view());
+                hud->cursorX=input.x;hud->cursorY=input.y;
             }
             {
                 const auto before=mission->state();

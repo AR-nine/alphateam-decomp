@@ -128,6 +128,10 @@ void Toolbox::handle(const hal::Input& raw,const Matrix& v){
         return;
     }
     unsigned id=selected>=0?items[selected]:pick;
+    if(in.usingPad && in.click && selected<0 && pick<objects.size()){
+        auto pos=std::find(items.begin(),items.end(),pick);
+        if(pos!=items.end()){selected=int(pos-items.begin());return;}
+    }
     if(in.remove){
         if(mission.store(id)) selected=int(std::find(items.begin(),items.end(),id)-items.begin());
     } else if(in.rotate || selected<0) mission.select(id);

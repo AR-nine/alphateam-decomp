@@ -25,7 +25,7 @@ bool intro(Host& host,IVideoPlayer& clip,bool sample){
     for(;;){
         auto input=host.poll();
         if(input.quit) return false;
-        if(input.activate || input.menu || input.click) break;
+        if(input.activate || input.menu || input.click || input.pad.hit(South) || input.pad.hit(Start) || input.pad.hit(East)) break;
         auto elapsed=std::chrono::duration<double>(Clock::now()-start).count();
         // On audio device loss continue from the last valid media position.
         if(audio && !sample){

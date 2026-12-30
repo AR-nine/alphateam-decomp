@@ -104,6 +104,13 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
     paragraph(12,12,146,32,18,white,level);
     const char* enButtons[]={plan?"START  Space":"STOP  Space","RESET  R","NEXT AGENT","CAMERA  F","MENU  Esc"};
     const char* ruButtons[]={plan?"ПУСК  Space":"СТОП  Space","СБРОС  R","СЛЕД. АГЕНТ","КАМЕРА  F","МЕНЮ  Esc"};
+    if(pad){
+        enButtons[0]=plan?"START":"STOP";ruButtons[0]=plan?"ПУСК":"СТОП";
+        enButtons[1]=plan?"RESET":"B  RESET";ruButtons[1]=plan?"СБРОС":"B  СБРОС";
+        enButtons[2]="RB  NEXT";ruButtons[2]="RB  ДАЛЕЕ";
+        enButtons[3]="RS  CAMERA";ruButtons[3]="RS  КАМЕРА";
+        enButtons[4]="BACK";ruButtons[4]="BACK";
+    }
     for(int i=0;i<5;++i){
         float x=166+160*i;
         bool disabled=i==2 && plan;
@@ -121,6 +128,10 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
         if(!plan) tip=ru?cp1251(u8"Наблюдай за агентом"):"Watch the agent";
         else if(id>1 && m.lessonReady()) tip=ru?cp1251(u8"Связь готова. Нажми пробел"):"Connected. Press Space";
         else if(!box.route.empty()) tip+="  ["+std::to_string(box.route.size())+"]";
+        if(pad && plan){
+            if(id==1 || m.lessonReady()) tip=ru?cp1251("START   Запустить"):"START   Run";
+            else if(tip.size()>1) tip[0]='Y';
+        }
         quad(panels,18,65,530,39,ink);
         text(32,91,16,gold,tip);
     }
@@ -133,15 +144,31 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
     text(16,637,14,cyan,(ru?cp1251(u8"ГАДЖЕТЫ   "):"TOOLBOX   ")+std::to_string(tools.size()));
     if(tools.size()>Toolbox::perPage && plan) text(145,636,12,gold,ru?cp1251(u8"ДАЛЬШЕ"):"NEXT");
     if(box.invalid) text(214,637,13,red,ru?cp1251(u8"ВЫБЕРИТЕ ДРУГУЮ ПОЗИЦИЮ ИЛИ РАЗЪЕМ"):"INVALID TARGET   /   TRY ANOTHER POSITION OR PORT");
+    else if(plan && pad){
+        const unsigned colors[]={0x78da54,0xff6347,0x44baff,0xffca20};
+        const char* en[]={"PLACE","BACK","TURN","LINK / FLIP"};
+        const char* rus[]={"ВЫБОР","НАЗАД","ПОВОРОТ","СВЯЗЬ / СМЕНА"};
+        for(int i=0;i<4;++i){
+            float x=226+i*134;
+            for(int row=-10;row<=10;++row){
+                float half=std::sqrt(float(110-row*row));
+                quad(panels,x-half,630+row,2*half,1,colors[i]);
+            }
+            text(x-5,635,14,ink,std::string(1,"ABXY"[i]));
+            text(x+16,635,12,white,ru?cp1251(rus[i]):en[i]);
+        }
+        text(808,636,14,gold,ru?cp1251("LB / RB   ГАДЖЕТЫ"):"LB / RB   TOOLBOX");
+    }
     else if(!box.route.empty()) text(214,637,13,gold,ru?cp1251(u8"L   ДОБАВИТЬ БЛОК ИЛИ КОНЕЦ      C   ОТМЕНА"):"L   ADD PULLEY OR ENDPOINT      C   CANCEL");
     else if(plan) text(210,637,13,white,ru?cp1251("TAB  ВЫБОР    G  СТАВИТЬ    T  ПОВОРОТ    ПКМ  УБРАТЬ"):"TAB  SELECT    G  PLACE    T  TURN    RMB  STORE");
-    if(plan){
+    if(plan && !pad){
         for(int i=0;i<3;++i){
             float x=808+112*i;
             plate(x,617,108,28,box.linkMode && !i);
             text(x+9,637,13,box.linkMode && !i?ink:white,ru?cp1251(i==0?"L  СВЯЗЬ":i==1?"P  СМЕНА":"C  ОТМЕНА"):(i==0?"L  LINK":i==1?"P  FLIP":"C  CANCEL"));
         }
-    } else text(214,637,13,muted,ru?cp1251("TAB   СЛЕДУЮЩИЙ АГЕНТ"):"TAB   NEXT AGENT");
+    } else if(!plan && pad) text(214,637,14,white,ru?cp1251("LB / RB    АГЕНТ     START    СТОП"):"LB / RB    AGENT     START    STOP");
+    else if(!plan) text(214,637,13,muted,ru?cp1251("TAB   СЛЕДУЮЩИЙ АГЕНТ"):"TAB   NEXT AGENT");
     for(int i=box.first();i<std::min(int(tools.size()),box.first()+Toolbox::perPage);++i){
         auto& item=objects[tools[i]];
         float x=128*(i-box.first())+5;
@@ -202,7 +229,16 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
     }
     flush();
 }
-void Hud::marker(const Toolbox& box,const Matrix& view){
+void Hud::marker(const Toolbox& box,const Matrix& view,bool planning){
+    if(pad && planning){
+        float x=cursorX,y=cursorY;
+        if(box.hint){
+            auto p=box.cell;
+            x=view[0]*p.x+view[4]*p.y+view[12];
+            y=view[1]*p.x+view[5]*p.y+view[9]*p.z+view[13];
+        }
+        picture("CURSOR_SELECT.TGA",576*(1+x)-14,360*(1-y)-14,28,28);
+    }
     if(!box.hint) return;
     panels.clear();
     auto point=[&](float x,float y){
@@ -259,8 +295,9 @@ void Hud::menu(const Menu& m,bool muted){
     quad(panels,222,64,708,5,gold);
     bool ru=profile && profile->russian;
     text(246,112,24,white,ru?cp1251(u8"ВЫБОР МИССИИ"):"MISSION SELECT");
-    text(748,110,13,muted?0xa8c2d6:cyan,ru?cp1251(muted?u8"M   МУЗЫКА ВЫКЛ":u8"M   МУЗЫКА ВКЛ"):(muted?"M   MUSIC OFF":"M   MUSIC ON"));
-    text(246,140,12,0xa8c2d6,ru?cp1251(u8"СТРЕЛКИ   ВЫБОР      ENTER   ЗАГРУЗИТЬ      ESC   НАЗАД"):"ARROWS   NAVIGATE      ENTER   LOAD      ESC   RESUME");
+    if(!pad) text(748,110,13,muted?0xa8c2d6:cyan,ru?cp1251(muted?u8"M   МУЗЫКА ВЫКЛ":u8"M   МУЗЫКА ВКЛ"):(muted?"M   MUSIC OFF":"M   MUSIC ON"));
+    if(pad) text(246,140,13,gold,ru?cp1251("LB / RB   ВКЛАДКИ      A   ВЫБРАТЬ      B   НАЗАД"):"LB / RB   TABS      A   SELECT      B   BACK");
+    else text(246,140,12,0xa8c2d6,ru?cp1251(u8"СТРЕЛКИ   ВЫБОР      ENTER   ЗАГРУЗИТЬ      ESC   НАЗАД"):"ARROWS   NAVIGATE      ENTER   LOAD      ESC   RESUME");
     for(int i=0;i<6;++i){
         bool active=m.episode==i;
         float x=246+110*i;
@@ -305,7 +342,8 @@ void Hud::menu(const Menu& m,bool muted){
     for(int i=0;i<3;++i){
         float x=246+i*220;
         plate(x,588,216,46,!i);
-        text(x+23,618,14,i?white:ink,ru?cp1251(i==0?u8"ESC   НАЗАД":i==1?u8"R   ЗАНОВО":u8"ВЫХОД"):(i==0?"ESC   RESUME":i==1?"R   RESTART":"QUIT"));
+        if(pad) text(x+23,618,14,i?white:ink,ru?cp1251(i==0?"B  НАЗАД":i==1?"X  ЗАНОВО":"Y  ШТАБ"):(i==0?"B  RESUME":i==1?"X  RESTART":"QUIT"));
+        else text(x+23,618,14,i?white:ink,ru?cp1251(i==0?u8"ESC   НАЗАД":i==1?u8"R   ЗАНОВО":u8"ВЫХОД"):(i==0?"ESC   RESUME":i==1?"R   RESTART":"QUIT"));
     }
     chrome();
     if(n) picture(m.levels[m.choice()].substr(0,5)+".TGA",946,204,182,182);
@@ -412,7 +450,8 @@ void Hud::panel(const Panel& panel,const std::string& level,bool silent,bool eff
         paragraph(122,y+13,245,31,18,on?ink:white,labels[i]);
         text(374,y+35,18,on?ink:cyan,">");
     }
-    text(66,682,13,muted,ru?cp1251(u8"СТРЕЛКИ   ВЫБОР     ENTER   ПРИНЯТЬ"):"UP / DOWN    SELECT      ENTER    CONFIRM");
+    if(pad) text(66,682,14,gold,ru?cp1251("A   ПРИНЯТЬ      B   НАЗАД"):"A   CONFIRM      B   BACK");
+    else text(66,682,13,muted,ru?cp1251(u8"СТРЕЛКИ   ВЫБОР     ENTER   ПРИНЯТЬ"):"UP / DOWN    SELECT      ENTER    CONFIRM");
     if(!home){
         quad(panels,536,92,562,536,ink);
         quad(panels,536,92,562,5,gold);

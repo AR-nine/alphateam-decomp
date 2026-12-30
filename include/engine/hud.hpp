@@ -22,12 +22,14 @@ class Hud {
     void text(float,float,float,unsigned,const std::string&);
 public:
     int hot=-1;
+    float cursorX=0,cursorY=0;
+    bool pad=false;
     static int hit(float x,float y){
         float u=(x+1)*576-166,v=(1-y)*360;
         return u>=0 && u<800 && int(u)%160<154 && v>=6 && v<42?int(u)/160:-1;
     }
     void fade(float);
-    void marker(const Toolbox&,const Matrix&);
+    void marker(const Toolbox&,const Matrix&,bool);
     const Profile* profile=nullptr;
     Hud(Resources,hal::IRenderer&);
     void panel(const Panel&,const std::string&,bool,bool,const std::vector<Instance>&);

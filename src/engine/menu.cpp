@@ -82,7 +82,7 @@ Menu::Action Menu::input(const hal::Input& in,int current){
         if(x>=246 && x<906 && y>=588 && y<634){
             if(x<466){open=false;return Action::Resume;}
             if(x<686) return Action::Restart;
-            return Action::Quit;
+            if(!in.usingPad) return Action::Quit;
         }
     }
     if(n){
