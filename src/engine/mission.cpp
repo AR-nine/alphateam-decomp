@@ -250,12 +250,16 @@ Instance Mission::displayed(unsigned id) const {
     auto o=objects[id];
     for(auto& f:falls) if(f.id==id){
         unsigned age=world.ticks-f.start;
-        float t=std::min(1.f,age/36.f);
+        float t=std::min(1.f,float(age)/dropTicks);
         float travel=42*t*(2-t);
         o.x+=travel*f.dx;o.y+=travel*f.dy;
         o.z+=26*t-202*t*t;
-        o.visible=o.visible && age<36;
-        o.playback={Motion::Fall,age};
+        o.visible=o.visible && age<dropTicks;
+        o.playback=age<24?Playback{Motion::LoseBalance,age}:Playback{Motion::Fall,age-24};
+        return o;
+    }
+    for(auto [actor,start]:shocks) if(actor==id){
+        o.playback={Motion::Zap,world.ticks-start};
         return o;
     }
     if(o.playback.motion==Motion::Rest && (o.kind.rfind("T001",0)==0 || o.kind=="T0001"))
@@ -264,7 +268,7 @@ Instance Mission::displayed(unsigned id) const {
 }
 void Mission::reset(){
     phase=Phase::Planning;
-    walkers.clear();falls.clear();
+    walkers.clear();falls.clear();shocks.clear();
     beams.clear();impacts.clear();bombs.clear();
     events=0;remote.fill(false);operatorId.fill(512);
     objects=layout;
@@ -280,7 +284,7 @@ void Mission::reset(){
     }
 }
 void Mission::collectSurfaces(){
-    surfaces.clear();
+    surfaces.clear();walls.clear();
     if(!scene) return;
     for(auto& item:layout){
         if(!item.visible || (item.kind[0]!='E' && item.kind!="U0016")) continue;
@@ -293,16 +297,17 @@ void Mission::collectSurfaces(){
                name.find("GOO")!=name.npos || name.find("STARFIELD")!=name.npos) continue;
             auto& v=entry.second.vertices;
             for(size_t j=0;j+2<v.size();j+=3){
-                Surface s{};
+                Surface s{};Wall face{};
                 bool flat=true;
                 for(int i=0;i<3;++i){
                     auto& p=v[j+i];
                     auto coord=[&](int k){return m[k]*p.x+m[k+4]*p.y+m[k+8]*p.z+m[k+12];};
+                    face[i]={coord(0),coord(1),coord(2)};
                     s.x[i]=coord(0);s.y[i]=coord(1);
                     if(!i) s.z=coord(2);
                     else if(std::abs(s.z-coord(2))>.1f) flat=false;
                 }
-                if(flat) surfaces.push_back(s);
+                if(flat) surfaces.push_back(s);else walls.push_back(face);
             }
         }
     }
@@ -497,8 +502,49 @@ float Mission::supportedWalk(const Instance& a,const Instance& b) const {
     }
     return end;
 }
+bool Mission::wallBetween(const Instance& a,const Instance& b,float fraction) const {
+    // Intersect the horizontal torso path with vertical FIN faces.
+    float dx=b.x-a.x,dy=b.y-a.y;
+    for(auto& wall:walls){
+        float z=a.z+28;
+        float x[2]{},y[2]{};
+        int count=0;
+        for(int i=0;i<3;++i){
+            int j=(i+1)%3;
+            if((wall[i][2]>z)==(wall[j][2]>z)) continue;
+            float t=(z-wall[i][2])/(wall[j][2]-wall[i][2]);
+            x[count]=wall[i][0]+t*(wall[j][0]-wall[i][0])-a.x;
+            y[count]=wall[i][1]+t*(wall[j][1]-wall[i][1])-a.y;
+            ++count;
+        }
+        if(count!=2) continue;
+        float det=dx*(y[1]-y[0])-dy*(x[1]-x[0]);
+        if(std::abs(det)<.001f) continue;
+        float s=(x[0]*y[1]-y[0]*x[1])/det,r=(x[0]*dy-y[0]*dx)/det;
+        if(s>0 && s<=fraction+.001f && r>=0 && r<=1) return true;
+    }
+    return false;
+}
 void Mission::aim(Walker& w,unsigned target){
     if(std::getenv("ALPHA_TRACE")) std::printf("%s>%s(%.0f,%.0f)\n",layout[w.id].kind.substr(4).c_str(),target==world.count?"STOP":layout[target].kind.c_str(),objects[w.id].x,objects[w.id].y);
+    // A vector need not have a destination actor. Follow it to a nearby
+    // exposed edge only when continuous floor geometry proves the drop.
+    if(target==world.count && arrow(layout[w.node].kind) && !w.jump &&
+       objects[w.id].kind.rfind("T001",0)==0){
+        auto& a=objects[w.id];
+        Instance probe=a;
+        float sign=w.heading<2?-1.f:1.f;
+        (w.heading%2?probe.x:probe.y)+=sign*1200;
+        float fraction=supportedWalk(a,probe);
+        if(std::getenv("ALPHA_TRACE")) std::printf("edge heading=%d distance=%.2f wall=%d\n",w.heading,1200*fraction,int(wallBetween(a,probe,fraction)));
+        if(fraction<1 && !wallBetween(a,probe,fraction)){
+            w.target=w.node;w.travel=0;w.duration=160;
+            w.x=a.x;w.y=a.y;w.z=a.z;
+            w.viaX=probe.x;w.viaY=probe.y;w.corner=true;
+            w.supported=fraction;w.threshold=false;
+            return;
+        }
+    }
     if(target==world.count || remoteExit(target) || ++w.steps>world.count*4){w.stopped=true;return;}
     auto& a=objects[w.id];auto& b=layout[target];
     w.target=target;w.travel=0;
@@ -685,14 +731,14 @@ void Mission::advance(Walker& w){
         a.playback={};
         if(w.threshold && goal && open()){phase=Phase::Complete;emit(Cue::Victory);}
         else if(a.kind.rfind("T001",0)==0){
-            float dx=b.x-w.x,dy=b.y-w.y;
+            float dx=(w.corner?w.viaX:b.x)-w.x,dy=(w.corner?w.viaY:b.y)-w.y;
             float length=std::max(1.f,std::hypot(dx,dy));
             falls.push_back({w.id,world.ticks,dx/length,dy/length});
         }
         w.stopped=true;
         return;
     }
-    a.playback={Motion::Run,world.ticks};
+    a.playback=w.jump?Playback{Motion::Jump,unsigned(23*t)}:Playback{Motion::Run,world.ticks};
     float x=w.corner?w.viaX:b.x,y=w.corner?w.viaY:b.y;
     float desired=std::atan2(w.x-x,w.y-y);
     float yaw=a.angle*a.az;
@@ -974,7 +1020,11 @@ void Mission::simulate(){
         for(auto& beam:beams){
             float x=std::clamp(p.x,std::min(beam[0],beam[2]),std::max(beam[0],beam[2]));
             float y=std::clamp(p.y,std::min(beam[1],beam[3]),std::max(beam[1],beam[3]));
-            if(std::abs(p.z-beam[4])<45 && std::hypot(p.x-x,p.y-y)<12) w.stopped=true;
+            if(std::abs(p.z-beam[4])<45 && std::hypot(p.x-x,p.y-y)<12){
+                w.stopped=true;
+                if(a.kind.rfind("T001",0)==0 || a.kind=="T0001") shocks.emplace_back(w.id,world.ticks);
+                break;
+            }
         }
         for(unsigned i=0;i<world.count && !w.stopped;++i){
             auto& o=objects[i];

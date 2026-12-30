@@ -6,7 +6,9 @@
 namespace engine {
 float Playback::sample(float start,float end) const {
     if(motion==Motion::Rest || end<=start) return start;
-    if(motion==Motion::Victory || motion==Motion::Opening) return std::min(end,start+tick*80.f);
+    if(motion==Motion::LoseBalance || motion==Motion::Jump || motion==Motion::Land)
+        return start+(end-start)*std::min(1.f,tick/23.f);
+    if(motion==Motion::Zap || motion==Motion::Victory || motion==Motion::Opening) return std::min(end,start+tick*80.f);
     if(motion==Motion::Fall || motion==Motion::Idle || motion==Motion::Fidget)
         return start+std::fmod(float(tick)*80.f,end-start);
     float fraction=motion==Motion::Run?float(tick%24)/24:std::min(1.f,tick/14.f);

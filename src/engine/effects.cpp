@@ -68,7 +68,7 @@ void Effects::update(const Mission& m,const Toolbox& box,const std::vector<Insta
             continue;
         }
         bool agent=o.kind[0]=='T';
-        if(shadows && (agent || o.kind[0]=='U') && m.displayed(i).playback.motion!=Motion::Fall){
+        if(shadows && (agent || o.kind[0]=='U') && m.displayed(i).playback.motion!=Motion::Fall && m.displayed(i).playback.motion!=Motion::LoseBalance){
             float floor=o.z-260;
             for(auto& p:box.platforms())
                 if(p.contains(o.x,o.y) && p.z<=o.z+4) floor=std::max(floor,p.z);

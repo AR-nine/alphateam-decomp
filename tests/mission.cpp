@@ -150,6 +150,28 @@ int main(int argc,char** argv){
             auto kind="T00"+std::to_string(i);
             scene.load(kind);
             CHECK(scene.model(kind)->fallTicks==32);
+            auto actor=*scene.model(kind);
+            using engine::Motion;
+            for(auto clip:{Motion::Idle,Motion::Run,Motion::Press,Motion::Fidget,Motion::Victory,
+                           Motion::LoseBalance,Motion::Fall,Motion::Jump,Motion::Zap,Motion::Land}){
+                auto sample=[&](unsigned tick){
+                    actor.animate(actor,{clip,tick});
+                    std::vector<float> position;
+                    for(auto& batch:actor.batches) for(auto& v:batch.second.vertices){
+                        position.insert(position.end(),{v.x,v.y,v.z});
+                    }
+                    return position;
+                };
+                auto start=sample(0),middle=sample(12);
+                CHECK(!start.empty() && start.size()==middle.size());
+                float delta=0;
+                for(size_t k=0;k<start.size();++k){
+                    CHECK(std::isfinite(start[k]) && std::isfinite(middle[k]));
+                    delta=std::max(delta,std::abs(start[k]-middle[k]));
+                }
+                if(delta<.001f) std::fprintf(stderr,"Static clip %s %d\n",kind.c_str(),int(clip));
+                CHECK(delta>=.001f);
+            }
         }
         auto model=scene.model("E1020");
         CHECK(model && model->floors.size()>=12);
@@ -183,17 +205,29 @@ int main(int argc,char** argv){
             CHECK(supportedAt(list[runner].x,list[runner].y));
             auto visual=plan.displayed(runner);
             if(plan.fallen()==runner && visual.visible){
-                CHECK(visual.playback.motion==engine::Motion::Fall);
+                CHECK(visual.playback.motion==(fallingFrames<24?engine::Motion::LoseBalance:engine::Motion::Fall));
                 CHECK(visual.x>=-225 && visual.z<=110);
                 ++fallingFrames;
             }
             CHECK(!plan.open() && !puzzle->solved && !plan.consume(Cue::Victory));
         }
         CHECK(plan.state()==Phase::Blocked && plan.consume(Cue::Fail));
-        CHECK(fallingFrames==36 && !plan.displayed(runner).visible);
+        CHECK(fallingFrames==engine::Mission::dropTicks && !plan.displayed(runner).visible);
         CHECK(list[runner].x>=-180 && list[runner].x<-170 && list[runner].y==-410);
         plan.reset();
         CHECK(plan.displayed(runner).visible && plan.fallen()==list.size());
+        for(int turn=1;turn<=4;++turn){
+            plan.select(plan.inventory().front());
+            plan.run();
+            for(int i=0;i<300;++i) plan.tick();
+            CHECK(plan.state()==Phase::Blocked && plan.fallen()==runner);
+            CHECK(!plan.displayed(runner).visible && !plan.open());
+            if(turn==1) CHECK(list[runner].y>-220 && list[runner].y<=-210);
+            if(turn==3){
+                CHECK(list[runner].y<-440 && list[runner].y>=-450);
+            }
+            plan.reset();
+        }
         engine::Toolbox box(plan,list,scene);
         auto view=engine::camera(0,0,1);
         auto id=plan.inventory().at(0);

@@ -651,6 +651,13 @@ int main(int argc,char** argv) try {
             {
                 const auto before=mission->state();
                 mission->tick();
+                if(host && mission->fallen()<objects.size()){
+                    auto actor=mission->displayed(mission->fallen());
+                    if(actor.playback.motion==engine::Motion::Fall && !actor.playback.tick){
+                        auto voice=resources.get("Audio.pac",(actor.kind+"_WHOA.DDS").c_str());
+                        if(voice) host->play(voice);
+                    }
+                }
                 if(host) director.update(orbit,*mission,objects,scene,tour,frameInput);
                 if(!savePath.empty() && before==engine::Phase::Running &&
                    mission->state()==engine::Phase::Complete && profile.award(levelName)) persist();
@@ -723,7 +730,8 @@ int main(int argc,char** argv) try {
                 if(tour && !visited && world.ticks==2) host->capture("planning.bmp");
                 if(fallTest && mission->state()==engine::Phase::Blocked){
                     if(mission->fallen()>=objects.size() || mission->open()) return 4;
-                    if(director.elapsed==9) host->capture("fall.bmp");
+                    if(director.elapsed==9) host->capture("balance.bmp");
+                    if(director.elapsed==30) host->capture("fall.bmp");
                     if(director.ready()){
                         panel.show(Screen::Failure);
                         drawScene();hud->panel(panel,levelName,muted,enhanced,objects);

@@ -19,12 +19,13 @@ struct Director {
         ++elapsed;
         active=staged=false;
         if(!automatic){
-            delay=phase==Phase::Blocked && mission.fallen()<list.size()?52:1;
+            delay=phase==Phase::Blocked && (mission.fallen()<list.size() || mission.shocked()<list.size())?65:1;
             return;
         }
         if(orbit.agents.empty()){delay=1;return;}
         agentId=orbit.agents[orbit.agent];
         if(phase==Phase::Blocked && mission.fallen()<list.size()) agentId=mission.fallen();
+        else if(phase==Phase::Blocked && mission.shocked()<list.size()) agentId=mission.shocked();
         auto& agent=list[agentId];
         Vec target{agent.x,agent.y,agent.z+32};
         auto& bank=orbit.cameras;

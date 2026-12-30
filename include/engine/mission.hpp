@@ -23,6 +23,9 @@ class Mission {
     std::vector<Platform> floors;
     struct Surface {float x[3],y[3],z;};
     std::vector<Surface> surfaces;
+    using Wall=std::array<std::array<float,3>,3>;
+    std::vector<Wall> walls;
+    bool wallBetween(const Instance&,const Instance&,float) const;
     void collectSurfaces();
     float supportedWalk(const Instance&,const Instance&) const;
     std::vector<unsigned> tools;
@@ -30,6 +33,7 @@ class Mission {
     std::vector<std::array<unsigned,4>> edges;
     struct Fall {unsigned id,start;float dx,dy;};
     std::vector<Fall> falls;
+    std::vector<std::pair<unsigned,unsigned>> shocks;
     unsigned events=0;
     Phase phase=Phase::Planning;
     void emit(Cue cue){events|=1u<<unsigned(cue);}
@@ -60,6 +64,8 @@ public:
     Phase state() const {return phase;}
     unsigned panelIndex() const;
     unsigned doorIndex() const;
+    static constexpr unsigned dropTicks=56;
+    unsigned shocked() const {return shocks.empty()?world.count:shocks.back().first;}
     unsigned fallen() const {return falls.empty()?world.count:falls.back().id;}
     // Keep the collision body at the last supported point. Only the visual
     // transform descends, so it cannot trip switches on a lower floor.

@@ -169,7 +169,9 @@ struct Graph {
     float time=-1;
     void readAnimation(){
         std::string_view data(reinterpret_cast<const char*>(r.data.data),r.data.size);
-        for(auto [motion,name]:{std::pair{Motion::Fall,"falling_flailing"},std::pair{Motion::Run,"running"},std::pair{Motion::Press,"lever_pulla"},
+        for(auto [motion,name]:{std::pair{Motion::LoseBalance,"falling"},std::pair{Motion::Fall,"falling_flailing"},
+                                std::pair{Motion::Jump,"hop_a"},std::pair{Motion::Zap,"zap"},
+                                std::pair{Motion::Land,"landing_good"},std::pair{Motion::Run,"running"},std::pair{Motion::Press,"lever_pulla"},
                                 std::pair{Motion::Idle,"at_rest"},std::pair{Motion::Fidget,"fidget_a"},
                                 std::pair{Motion::Fidget,"fidget"},std::pair{Motion::Victory,"victory"},std::pair{Motion::Opening,"opening"}}){
             if(clips.count(motion)) continue;
@@ -407,6 +409,10 @@ Model parseModel(Bytes b){
         std::printf("animation tracks=%zu clips=%zu\n",graph->tracks.size(),graph->clips.size());
         model.animate=[graph](Model& out,Playback playback){
             auto clip=graph->clips.find(playback.motion);
+            if(clip==graph->clips.end() && playback.motion!=Motion::Rest){
+                clip=graph->clips.find(Motion::Idle);
+                playback.motion=Motion::Idle;
+            }
             graph->time=clip==graph->clips.end()?-1:playback.sample(clip->second.first,clip->second.second);
             out.shapes=0;
             for(auto& pair:out.batches) pair.second.vertices.clear();
