@@ -12,7 +12,8 @@ class Mission {
         bool stopped=false,jump=false,waiting=false,threshold=false,corner=false;
         float viaX=0,viaY=0;
         bool wall=false;
-        float ladder=-1;
+        float ladder=-1,ramp=-1;
+        std::vector<std::array<float,3>> drops; // start, end, landing height
         unsigned landing=0;
         Motion launch=Motion::Jump;
         unsigned liftWait=0,stalled=0,obstructed=0,carrier=512;

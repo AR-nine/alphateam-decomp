@@ -346,7 +346,7 @@ void Mission::collectSurfaces(){
     surfaces.clear();walls.clear();hazards.clear();
     if(!scene) return;
     for(auto& item:layout){
-        if(!item.visible || (item.kind[0]!='E' && item.kind!="U0016")) continue;
+        if(!item.visible || (item.kind[0]!='E' && item.kind!="U0016" && item.kind!="OG0063" && item.kind!="OG0049")) continue;
         auto model=scene->model(item.kind);
         if(!model) continue;
         auto m=item.matrix();
@@ -556,8 +556,8 @@ float Mission::supportedWalk(const Instance& a,const Instance& b) const {
         if(lo<=hi) spans.emplace_back(lo,hi);
     }
     std::sort(spans.begin(),spans.end());
-    // Some environments have no decoded floor at the actor's elevation.
-    if(spans.empty() || spans.front().first>0) return 1;
+    // A span starting after the feet cannot bridge an unsupported start.
+    if(spans.empty() || spans.front().first>0) return 0;
     float end=0;
     for(auto [lo,hi]:spans){
         if(lo>end) break;
@@ -591,7 +591,7 @@ float Mission::wallDistance(const Instance& a,const Instance& b,float fraction) 
 }
 void Mission::aim(Walker& w,unsigned target){
     if(std::getenv("ALPHA_TRACE")) std::printf("%s>%s(%.0f,%.0f)\n",layout[w.id].kind.substr(4).c_str(),target==world.count?"STOP":layout[target].kind.c_str(),objects[w.id].x,objects[w.id].y);
-    w.wall=false;w.ladder=-1;
+    w.wall=false;w.ladder=w.ramp=-1;w.drops.clear();
     // A vector need not have a destination actor. Follow it to a nearby
     // exposed edge only when continuous floor geometry proves the drop.
     if(target==world.count && arrow(layout[w.node].kind) && !w.jump &&
@@ -654,7 +654,8 @@ void Mission::aim(Walker& w,unsigned target){
     if(!w.jump && !w.corner && w.distance>1 && std::abs(b.z-a.z)>76 && std::abs(b.z-a.z)<=180){
         for(auto& ladder:layout){
             if(!ladder.visible || (ladder.kind!="OG0040" && ladder.kind!="OG0042")) continue;
-            if(std::abs(ladder.z-std::min(a.z,b.z))>18) continue;
+            if(std::abs(ladder.z-std::min(a.z,b.z))>18 &&
+               (ladder.kind!="OG0042" || std::abs(ladder.z-std::max(a.z,b.z))>1)) continue;
             float offset=along(a,ladder,w.heading,20);
             if(offset<=0 || offset>=w.distance || along(a,b,w.heading,20)<=0) continue;
             w.ladder=offset/w.distance;
@@ -662,12 +663,57 @@ void Mission::aim(Walker& w,unsigned target){
             break;
         }
     }
+    if(w.jump || w.corner || w.ladder>=0 || a.z<=b.z+1 || w.distance<=1) return;
+    // U0033 is a 380-unit slide and U0164 a 60-unit stair. The actor
+    // pivot is at the base, not at the upper entrance of the incline.
+    float ramp=b.kind=="U0033"?190.f:b.kind=="U0164"?30.f:0.f;
+    if((direction(b)%2)!=(w.heading%2)) ramp=0;
+
+    // Probe each tread at its own height. A lower target alone cannot
+    // support a runner beyond the lip. Use the fall animation's 42-unit reach.
+    auto from=a,to=b;
+    to.z=from.z;
+    float edge=supportedWalk(from,to);
+    if(ramp && (1-edge)*w.distance<=ramp+1 && a.z-b.z<=(ramp>30?144:72)+1){
+        w.ramp=std::max(0.f,1-ramp/w.distance);
+        return;
+    }
+    if(edge<1 && pushed){w.jump=true;emit(Cue::Jump);return;}
+    while(edge<1 && from.z>b.z+1){
+        float next=std::min(1.f,edge+42.f/w.distance);
+        from.x=a.x+(b.x-a.x)*next;
+        from.y=a.y+(b.y-a.y)*next;
+        float height=from.z;
+        bool landed=false;
+        do {
+            height=std::max(b.z,36.f*std::floor((height-1)/36));
+            from.z=to.z=height;
+            float span=supportedWalk(from,to);
+            if(span<=0) continue;
+            landed=true;
+            w.drops.push_back({edge,next,height});
+            edge=span==1?1:next+span*(1-next);
+            break;
+        }while(height>b.z);
+        if(!landed) break;
+    }
+    w.supported=edge;
+    w.threshold=edge<1 && world.actors[target].goal && world.actors[target].active &&
+        (1-edge)*w.distance<=12;
 }
 // Both collision reservations and rendered positions follow the same route.
 // The fourth component is the normalized ladder phase, or -1 while walking.
 std::array<float,4> Mission::path(const Walker& w,float t) const {
     auto& b=layout[w.target];
-    float xy=t,z=t,climb=-1;
+    float xy=t,z=w.supported<1?0.f:t,climb=-1;
+    if(w.ramp>=0) z=std::max(0.f,(t-w.ramp)/(1-w.ramp));
+    float level=w.z;
+    for(auto [start,end,height]:w.drops){
+        if(t<=start) break;
+        float u=std::min(1.f,(t-start)/(end-start));
+        level+=(height-level)*u*u;
+    }
+    if(!w.drops.empty()) z=0;
     if(w.ladder>=0){
         float height=std::abs(b.z-w.z)*7.5f/4;
         float distance=t*(w.distance+height),base=w.ladder*w.distance;
@@ -676,7 +722,7 @@ std::array<float,4> Mission::path(const Walker& w,float t) const {
         if(z>0 && z<1) climb=z;
     }
     return {w.x+((w.corner?w.viaX:b.x)-w.x)*xy,w.y+((w.corner?w.viaY:b.y)-w.y)*xy,
-            w.z+(b.z-w.z)*z+(w.jump?480*t*(1-t):0),climb};
+            level+(b.z-w.z)*z+(w.jump?480*t*(1-t):0),climb};
 }
 bool Mission::lessonReady() const {
     if(world.training<2) return true;
@@ -858,7 +904,17 @@ void Mission::advance(Walker& w){
     a.angle=yaw+std::clamp(std::remainder(desired-yaw,4*turn),-.27f,.27f);
     a.ax=a.ay=0;a.az=1;
     a.x=position[0];a.y=position[1];a.z=position[2];
-    if(!w.jump && world.ticks%12==0) emit(Cue::Step);
+    bool falling=false;
+    for(auto [start,end,height]:w.drops){
+        if(t<=start) break;
+        if(t<end){
+            falling=true;
+            a.playback={Motion::Fall,unsigned((t-start)*w.duration)};
+        }else if(t-1.f/w.duration<end){
+            a.playback={Motion::Land,0};w.landing=7;
+        }
+    }
+    if(!w.jump && !falling && world.ticks%12==0) emit(Cue::Step);
     if(w.travel<w.duration) return;
     if(w.corner){aim(w,w.target);return;}
     if(goal){phase=Phase::Complete;emit(Cue::Victory);return;}

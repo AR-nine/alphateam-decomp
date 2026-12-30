@@ -249,6 +249,19 @@ int main(int argc,char** argv){
             impact.reset();
             CHECK(impact.collided()==stock->count);
         }
+        {
+            scene.load("E1060");
+            auto stock=std::make_unique<engine::World>();
+            CHECK(stock->parse(hal::member(disk->read("Etc.pac"),"M1060.PUZ")));
+            std::vector<engine::Instance> list;
+            for(unsigned i=0;i<stock->count;++i) list.emplace_back(stock->actors[i]);
+            engine::Mission gap(*stock,list,&scene);
+            for(auto id:gap.inventory()) CHECK(gap.store(id));
+            gap.run();
+            for(int tick=0;tick<600;++tick) gap.tick();
+            CHECK(gap.fallen()<stock->count && !gap.open());
+            CHECK(gap.state()==engine::Phase::Blocked);
+        }
         for(auto [environment,medium]:{std::pair{"E2060",Motion::Magma},std::pair{"E3010",Motion::Water}}){
             scene.load(environment);
             auto env=scene.model(environment);
