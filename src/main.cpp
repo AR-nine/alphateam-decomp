@@ -87,6 +87,13 @@ int main(int argc,char** argv) try {
         std::printf("loaded %s skipped=%u\n",levelName,missing);
         auto mission=std::make_unique<engine::Mission>(world,objects);
         const bool automatic=headless || smoke;
+        if(audit){
+            mission->run();
+            for(int i=0;i<600;++i) mission->tick();
+            std::printf("baseline %s state=%d\n",levelName,int(mission->state()));
+            mission->reset();
+            world.ticks=0;
+        }
         if(automatic){
             std::string solved=levelName;
             auto dot=solved.rfind('.');
@@ -97,7 +104,7 @@ int main(int argc,char** argv) try {
         }
         if(audit){
             for(int i=0;i<600;++i) mission->tick();
-            std::printf("trial %s complete=%d\n",levelName,int(mission->state()==engine::Phase::Complete));
+            std::printf("trial %s complete=%d state=%d\n",levelName,int(mission->state()==engine::Phase::Complete),int(mission->state()));
             failures+=missing!=0;
             current=(current+1)%total;
             if(++visited==total){

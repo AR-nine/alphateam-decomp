@@ -7,11 +7,27 @@ namespace {
 constexpr float turn=1.57079632679f;
 int direction(const Instance& a){return (int(std::round(std::remainder(a.angle*a.az,turn*4)/turn))+4)%4;}
 bool arrow(const std::string& k){return k=="U0179" || k=="U0205";}
-bool spring(const std::string& k){return k=="U0023" || k=="U0177" || k=="U0201";}
+bool spring(const std::string& k){return k=="U0023" || k=="U0177" || k=="U0201" || k=="U0004" || k=="U0017" || k=="U0022" || k=="U0027" || k=="U0206";}
 bool emitter(const std::string& k){return k=="U0198" || k=="U0204" || k=="OG0020";}
 bool mirror(const std::string& k){return k=="U0200" || k=="U0132";}
+bool breakable(const std::string& k){
+    return k=="OG0032" || k=="OG0037" || k=="OG0038" || k=="OG0056" ||
+           k=="OG0057" || k=="OG0058" || k=="OG0059" || k=="OG0044";
+}
+bool terminal(const std::string& k){
+    return k=="OG0016B" || k=="OG0015B" || k=="OG0018B" || k=="OG0053" || k=="U0078";
+}
+bool specialist(const std::string& agent,const std::string& k){
+    if(k=="OG0016B") return agent=="T0012";
+    if(k=="OG0015B") return agent=="T0014";
+    if(k=="OG0018B") return agent=="T0015";
+    if(k=="U0078" || k=="OG0053") return agent=="T0016";
+    return true;
+}
 bool contact(const std::string& k){
-    return arrow(k) || spring(k) || k=="U0164" || k=="U0181" || k=="U0184" ||
+    return terminal(k) || k=="OG0033" || k=="U0033" || k=="U0026" || k=="U0186" ||
+           k=="U0188" || k=="U0071" || k=="U0067" || k=="U0057" || k=="U0038" ||
+           arrow(k) || spring(k) || k=="U0164" || k=="U0181" || k=="U0184" ||
            k=="U0198" || k=="U0045" || k=="U0175" || k=="U0197B" ||
            k=="OG0019B" || k=="OG0002B" || k=="OG0017B";
 }
@@ -109,6 +125,7 @@ void Mission::apply(const World& plan){
 void Mission::reset(){
     phase=Phase::Planning;
     walkers.clear();
+    beams.clear();
     events=0;
     objects=layout;
     world.solved=false;
@@ -128,7 +145,7 @@ void Mission::build(){
                 auto& a=layout[i];auto& b=layout[j];
                 if(!contact(b.kind) || !b.visible) continue;
                 float reach=spring(a.kind)?432:((a.kind=="U0164" || b.kind=="U0164")?180:76);
-                if(b.z-a.z>reach || a.z-b.z>std::max(reach,108.f)) continue;
+                if(b.z-a.z>reach || a.z-b.z>std::max(reach,180.f)) continue;
                 float delta=along(a,b,d,18);
                 if(delta>1 && delta<best){edges[i][d]=j;best=delta;}
             }
@@ -137,6 +154,7 @@ void Mission::build(){
 }
 void Mission::laser(unsigned i){
     emit(Cue::Laser);
+    bool hostile=layout[i].kind=="OG0020";
     int d=direction(layout[i]);
     for(unsigned bounce=0;bounce<world.count;++bounce){
         unsigned hit=world.count;
@@ -144,11 +162,19 @@ void Mission::laser(unsigned i){
         for(unsigned j=0;j<world.count;++j){
             auto& b=layout[j];
             if(!b.visible) continue;
-            if(!mirror(b.kind) && b.kind!="OG0018B" && b.kind!="U0166") continue;
+            if(!objects[j].visible) continue;
+            if(!mirror(b.kind) && b.kind!="OG0018B" && b.kind!="U0166" && !breakable(b.kind)) continue;
             float t=along(layout[i],b,d,32);
             if(t>1 && t<best && std::abs(b.z-layout[i].z)<80){hit=j;best=t;}
         }
-        if(hit==world.count) break;
+        if(hostile){
+            auto& a=layout[i];
+            auto length=std::min(best,5000.f);
+            float dx=d==1?-length:d==3?length:0;
+            float dy=d==0?-length:d==2?length:0;
+            beams.push_back({a.x,a.y,a.x+dx,a.y+dy,a.z});
+        }
+        if(hit==world.count || breakable(layout[hit].kind)) break;
         world.actors[hit].pending=true;
         if(!mirror(layout[hit].kind)) break;
         d^=direction(layout[hit])%2?3:1;
@@ -167,8 +193,11 @@ void Mission::aim(Walker& w,unsigned target){
 void Mission::run(){
     if(phase!=Phase::Planning) return;
     reset();build();
+    for(unsigned i=0;i<world.count;++i)
+        if(layout[i].kind=="OG0020" && !world.actors[i].tag) world.actors[i].pending=true;
     for(unsigned i=0;i<world.count;++i){
         if(!world.actors[i].solver && !world.actors[i].mobile) continue;
+        if(!layout[i].visible) continue;
         auto& w=walkers.emplace_back(i,direction(layout[i]));
         aim(w,edges[i][w.heading]);
     }
@@ -177,6 +206,15 @@ void Mission::run(){
 void Mission::advance(Walker& w){
     auto& a=objects[w.id];
     auto& b=layout[w.target];
+    if(w.waiting){
+        for(unsigned i=0;i<world.count;++i){
+            if(world.actors[i].goal && world.actors[i].active){
+                w.waiting=false;aim(w,i);return;
+            }
+        }
+        if(++w.stalled>=360) w.stopped=true;
+        return;
+    }
     if(w.wait){
         a.playback={Motion::Press,15-w.wait};
         if(--w.wait==0){
@@ -185,7 +223,9 @@ void Mission::advance(Walker& w){
                     aim(w,i);return;
                 }
             }
-            aim(w,edges[w.node][w.heading]);
+            if(world.actors[w.id].solver && edges[w.node][w.heading]==world.count){
+                w.waiting=true;w.stalled=0;
+            } else aim(w,edges[w.node][w.heading]);
         }
         return;
     }
@@ -204,7 +244,27 @@ void Mission::advance(Walker& w){
     if(goal){phase=Phase::Complete;return;}
     w.node=w.target;
     world.actors[w.node].pending=true;
-    w.jump=spring(b.kind);
+    w.jump=spring(b.kind) || b.kind=="U0188" || b.kind=="U0186" || b.kind=="U0038";
+    if(b.kind=="OG0033"){
+        for(unsigned i=0;i<world.count;++i){
+            auto& out=layout[i];
+            if(i==w.node || out.kind!="OG0033" || !out.visible) continue;
+            if(world.actors[w.node].target &&
+               !hal::equal(world.actors[i].tag,std::string(reinterpret_cast<const char*>(world.actors[w.node].target.data),world.actors[w.node].target.size).c_str())) continue;
+            a.x=out.x;a.y=out.y;a.z=out.z;
+            w.node=i;w.heading=direction(out);world.actors[i].pending=true;
+            aim(w,edges[i][w.heading]);return;
+        }
+        w.stopped=true;return;
+    }
+    if(b.kind=="U0026" || b.kind=="U0184" || b.kind=="U0038") w.heading=direction(b);
+    if(b.kind=="U0057"){
+        for(auto& other:walkers) if(other.id!=w.id && other.stopped &&
+            std::hypot(objects[other.id].x-a.x,objects[other.id].y-a.y)<90){
+            other.stopped=false;other.heading=direction(b);
+            aim(other,edges[w.node][other.heading]);
+        }
+    }
     if(arrow(b.kind)){w.heading=direction(b);emit(Cue::Tile);}
     else if(w.jump) emit(Cue::Jump);
     else if(b.kind=="U0181"){w.heading=direction(b);emit(Cue::Belt);}
@@ -212,6 +272,80 @@ void Mission::advance(Walker& w){
         emit(Cue::Button);w.wait=15;return;
     }
     aim(w,edges[w.node][w.heading]);
+}
+void Mission::explode(unsigned index){
+    const auto& center=objects[index];
+    for(unsigned i=0;i<world.count;++i){
+        auto& b=objects[i];
+        if(!breakable(b.kind) || std::abs(b.z-center.z)>100 || std::hypot(b.x-center.x,b.y-center.y)>155) continue;
+        b.visible=false;
+        world.actors[i].pending=true;
+    }
+    if(center.kind=="U0197A") objects[index].visible=false;
+}
+void Mission::simulate(){
+    // Reserve destinations from a common tick snapshot before any contact fires.
+    struct Move {float x,y,z;bool wait=false;};
+    std::vector<Move> moves;
+    for(auto& w:walkers){
+        auto& a=objects[w.id];auto& b=layout[w.target];
+        Move p{a.x,a.y,a.z};
+        if(!w.stopped && !w.wait && !w.waiting && !(world.actors[w.target].goal && world.actors[w.target].age<29)){
+            float t=float(w.travel+1)/w.duration;
+            p={w.x+(b.x-w.x)*t,w.y+(b.y-w.y)*t,w.z+(b.z-w.z)*t+(w.jump?480*t*(1-t):0)};
+        }
+        moves.push_back(p);
+    }
+    for(size_t i=0;i<moves.size();++i) for(size_t j=i+1;j<moves.size();++j){
+        auto& p=moves[i];auto& q=moves[j];
+        if(std::abs(p.z-q.z)>39 || std::hypot(p.x-q.x,p.y-q.y)>=26) continue;
+        auto& a=objects[walkers[i].id];auto& b=objects[walkers[j].id];
+        if(std::hypot(p.x-q.x,p.y-q.y)>std::hypot(a.x-b.x,a.y-b.y)) continue;
+        if(std::hypot(p.x-b.x,p.y-b.y)>=26) q.wait=true;
+        else if(std::hypot(q.x-a.x,q.y-a.y)>=26) p.wait=true;
+        else p.wait=q.wait=true;
+    }
+    bool moving=false;
+    for(size_t j=0;j<walkers.size();++j){
+        auto& w=walkers[j];
+        if(w.stopped) continue;
+        const auto& p=moves[j];
+        if(p.wait && !w.wait && !w.waiting){
+            if(++w.stalled>90) w.stopped=true;
+            moving|=!w.stopped;
+            continue;
+        }
+        if(!w.waiting) w.stalled=0;
+        auto& a=objects[w.id];
+        for(auto& beam:beams){
+            float x=std::clamp(p.x,std::min(beam[0],beam[2]),std::max(beam[0],beam[2]));
+            float y=std::clamp(p.y,std::min(beam[1],beam[3]),std::max(beam[1],beam[3]));
+            if(std::abs(p.z-beam[4])<45 && std::hypot(p.x-x,p.y-y)<12) w.stopped=true;
+        }
+        for(unsigned i=0;i<world.count && !w.stopped;++i){
+            auto& o=objects[i];
+            if(!o.visible || std::abs(o.z-p.z)>50 || std::hypot(o.x-p.x,o.y-p.y)>21) continue;
+            if(breakable(o.kind)){
+                if(a.kind=="T0013"){explode(i);continue;}
+                if(++w.obstructed<120){moving=true;break;}
+                w.stopped=true;
+            }
+            if(o.kind=="OG0007" && !world.actors[i].active) w.stopped=true;
+            if(world.actors[i].goal && !world.actors[i].active) w.stopped=true;
+        }
+        if(w.stopped) continue;
+        if(w.obstructed){
+            bool obstacle=false;
+            for(auto& o:objects)
+                if(o.visible && breakable(o.kind) && std::abs(o.z-p.z)<=50 && std::hypot(o.x-p.x,o.y-p.y)<=21) obstacle=true;
+            if(obstacle) continue;
+            w.obstructed=0;
+        }
+        if(!specialist(a.kind,layout[w.target].kind) && w.travel+1>=w.duration){w.stopped=true;continue;}
+        advance(w);
+        moving|=!w.stopped;
+    }
+    if(!moving && phase==Phase::Running) phase=Phase::Blocked;
 }
 void Mission::tick(){
     world.tick();
@@ -225,6 +359,7 @@ void Mission::tick(){
             o.ax=o.ay=0;o.az=1;
         }
         if(!a.active) continue;
+        if(!a.age && layout[i].kind=="U0197A") explode(i);
         if(!a.age && emitter(layout[i].kind)) laser(i);
         if(a.goal){
             if(!a.age) emit(Cue::Door);
@@ -233,8 +368,6 @@ void Mission::tick(){
         }
     }
     if(phase!=Phase::Running) return;
-    bool moving=false;
-    for(auto& w:walkers) if(!w.stopped){advance(w);moving|=!w.stopped;}
-    if(!moving) phase=Phase::Blocked;
+    simulate();
 }
 }

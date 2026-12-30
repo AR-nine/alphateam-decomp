@@ -8,7 +8,8 @@ class Mission {
     struct Walker {
         unsigned id,node,target,steps=0,wait=0,travel=0;
         int heading;
-        bool stopped=false,jump=false;
+        bool stopped=false,jump=false,waiting=false;
+        unsigned stalled=0,obstructed=0;
         float x=0,y=0,z=0,distance=0;
         unsigned duration=0;
         Walker(unsigned i,int dir):id(i),node(i),target(i),heading(dir){}
@@ -24,6 +25,9 @@ class Mission {
     void emit(Cue cue){events|=1u<<unsigned(cue);}
     void build();
     void advance(Walker&);
+    void simulate();
+    void explode(unsigned);
+    std::vector<std::array<float,5>> beams;
     void aim(Walker&,unsigned);
     void laser(unsigned);
 public:
