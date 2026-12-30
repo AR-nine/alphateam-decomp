@@ -32,7 +32,7 @@ bool World::parse(Bytes puz){
     if(!equal(line(),"PUZVER 1")) return false;
     while(puz){
         Bytes row=line();
-        if(equal(row,"--")) break;
+        if(equal(row,"--") || (row.size>=7 && hal::equal({row.data,7},"Option "))) break;
         auto take=[&](){return field(row,';');};
         Bytes kind=take();
         if(!row || equal(kind,"Camera")) continue;
@@ -64,6 +64,7 @@ bool World::parse(Bytes puz){
             if(equal(type,"I") && equal(key,"Invisible")) a.invisible=coordinate(value)!=0;
             if(equal(key,"Number") && coordinate(value)>0) a.required=coordinate(value);
             if(equal(key,"On") || equal(key,"BeltSpeed")) a.on=coordinate(value)!=0;
+            if(equal(key,"Momentum") && coordinate(value)>0) a.mobile=true;
             if(!equal(type,"S")) continue;
             if(equal(key,"Solver")) a.solver=true;
             if(equal(key,"DriveActor")) a.driver=value;

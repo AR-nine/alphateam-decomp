@@ -69,7 +69,7 @@ void Mission::select(unsigned i){
 void Mission::apply(const World& plan){
     if(phase!=Phase::Planning) return;
     for(unsigned i=0;i<world.count;++i){
-        if(!editable(i) || layout[i].kind=="OG0004") continue;
+        if(world.actors[i].locked || layout[i].kind[0]!='U') continue;
         for(unsigned j=0;j<plan.count;++j){
             auto name=plan.actors[j].name;
             std::string key(reinterpret_cast<const char*>(name.data),name.size);
@@ -101,7 +101,7 @@ void Mission::build(){
                 auto& a=layout[i];auto& b=layout[j];
                 if(!contact(b.kind) || !b.visible) continue;
                 float reach=spring(a.kind)?432:((a.kind=="U0164" || b.kind=="U0164")?180:76);
-                if(std::abs(a.z-b.z)>reach) continue;
+                if(b.z-a.z>reach || a.z-b.z>std::max(reach,108.f)) continue;
                 float delta=along(a,b,d,18);
                 if(delta>1 && delta<best){edges[i][d]=j;best=delta;}
             }
@@ -140,7 +140,7 @@ void Mission::run(){
     if(phase!=Phase::Planning) return;
     reset();build();
     for(unsigned i=0;i<world.count;++i){
-        if(!world.actors[i].solver) continue;
+        if(!world.actors[i].solver && !world.actors[i].mobile) continue;
         auto& w=walkers.emplace_back(i,direction(layout[i]));
         aim(w,edges[i][w.heading]);
     }
@@ -153,7 +153,7 @@ void Mission::advance(Walker& w){
         a.playback={Motion::Press,15-w.wait};
         if(--w.wait==0){
             for(unsigned i=0;i<world.count;++i){
-                if(world.actors[i].goal && world.actors[i].active){
+                if(world.actors[w.id].solver && world.actors[i].goal && world.actors[i].active){
                     aim(w,i);return;
                 }
             }
@@ -189,7 +189,7 @@ void Mission::tick(){
     world.tick();
     for(unsigned i=0;i<world.count;++i){
         auto& a=world.actors[i];
-        if(a.solver) objects[i].playback={};
+        if(a.solver || a.mobile) objects[i].playback={};
         if(editable(i) && layout[i].kind!="OG0004"){
             auto& o=objects[i];
             float yaw=o.angle*o.az;

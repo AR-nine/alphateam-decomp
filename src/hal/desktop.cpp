@@ -143,12 +143,18 @@ void main(){
         glBindTexture(GL_TEXTURE_2D,light?light:white);
         glDrawArrays(GL_TRIANGLES,0,b.count);
     }
-    ~GL(){
-        glDeleteTextures(int(textures.size()),textures.data());
+    void clear(){
+        if(textures.size()>1) glDeleteTextures(int(textures.size()-1),textures.data()+1);
+        textures.resize(1);
         for(auto& b:buffers){
             proc<void,int,const U*>("glDeleteBuffers")(1,&b.vbo);
             proc<void,int,const U*>("glDeleteVertexArrays")(1,&b.vao);
         }
+        buffers.clear();
+    }
+    ~GL(){
+        clear();
+        glDeleteTextures(1,&white);
         proc<void,U>("glDeleteProgram")(program);
     }
 };
@@ -194,6 +200,7 @@ public:
         SDL_Quit();
     }
     void title(const char* text) override { SDL_SetWindowTitle(window,text); }
+    void clearScene() override {gl->clear();}
     Input poll() override {
         Input result{};
         SDL_Event event{};
@@ -201,6 +208,8 @@ public:
             if(event.type==SDL_MOUSEWHEEL) result.zoom+=event.wheel.y;
             if(event.type==SDL_QUIT) result.quit=true;
             if(event.type==SDL_KEYDOWN && !event.key.repeat){
+                if(event.key.keysym.sym==SDLK_PAGEUP) result.page=-1;
+                if(event.key.keysym.sym==SDLK_PAGEDOWN) result.page=1;
                 if(event.key.keysym.sym==SDLK_ESCAPE) result.quit=true;
                 if(event.key.keysym.sym==SDLK_SPACE || event.key.keysym.sym==SDLK_RETURN) result.activate=true;
                 if(event.key.keysym.sym==SDLK_r) result.reset=true;

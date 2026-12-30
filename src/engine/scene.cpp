@@ -54,7 +54,7 @@ struct Reader {
         auto bits=u(i);
         float v;
         std::memcpy(&v,&bits,4);
-        if(!std::isfinite(v)) throw std::runtime_error("Invalid FIN float");
+        if(!std::isfinite(v)) throw std::runtime_error("Invalid FIN float "+std::to_string(i));
         return v;
     }
     std::string str(size_t i,size_t n) const {
@@ -273,8 +273,20 @@ struct Graph {
         size_t planes=colors+(hasColor?16*v:0)+4;
         size_t indices=planes+(r.u(planes-4)?16*faces:0);
         r.at(indices,6*faces);
-        if(!uv) s.base.clear();
-        if(uv<2) s.light.clear();
+        // Some exporters leave invalid UVs in unused or generated mapping channels.
+        // Preserve the offsets of later arrays and drop only the affected layer.
+        auto validUV=[&](unsigned layer){
+            if(layer>=uv) return false;
+            for(unsigned i=0;i<v;++i){
+                size_t point=coords+12*(layer*v+i);
+                for(auto offset:{point,point+4})
+                    if((r.u(offset)&0x7f800000)==0x7f800000) return false;
+            }
+            return true;
+        };
+        bool baseUV=validUV(0),lightUV=validUV(1);
+        if(!baseUV) s.base.clear();
+        if(!lightUV) s.light.clear();
         auto& out=model.batches[{s.base,s.light}].vertices;
         std::vector<Vertex> vertices(v);
         for(unsigned i=0;i<v;++i){
@@ -287,8 +299,8 @@ struct Graph {
             if(normals){
                 vert.nx=transform(q,0,false);vert.ny=transform(q,1,false);vert.nz=transform(q,2,false);
             }
-            if(uv){vert.u=r.f(t);vert.v=r.f(t+4);}
-            if(uv==2){vert.s=r.f(t+12*v);vert.t=r.f(t+12*v+4);}
+            if(baseUV){vert.u=r.f(t);vert.v=r.f(t+4);}
+            if(lightUV){vert.s=r.f(t+12*v);vert.t=r.f(t+12*v+4);}
             if(hasColor){
                 auto c=colors+16*i;
                 vert.r*=r.f(c);vert.g*=r.f(c+4);vert.b*=r.f(c+8);vert.a*=r.f(c+12);
@@ -333,8 +345,7 @@ unsigned Scene::loadTexture(const std::string& name){
 }
 void Scene::load(const std::string& name){
     if(models.count(name)) return;
-    auto& model=models[name];
-    model=parseModel(assets.get("Fin.pac",(name+".FIN").c_str()));
+    auto model=parseModel(assets.get("Fin.pac",(name+".FIN").c_str()));
     size_t faces=0;
     for(auto& [surface,batch]:model.batches){
         batch.base=loadTexture(surface.first);
@@ -342,7 +353,9 @@ void Scene::load(const std::string& name){
         faces+=batch.vertices.size()/3;
         if(renderer) batch.mesh=renderer->geometry(batch.vertices);
     }
-    std::printf("%s shapes=%u triangles=%zu materials=%zu\n",name.c_str(),model.shapes,faces,model.batches.size());
+    models.emplace(name,std::move(model));
+    auto& loaded=models.at(name);
+    std::printf("%s shapes=%u triangles=%zu materials=%zu\n",name.c_str(),loaded.shapes,faces,loaded.batches.size());
 }
 void Scene::draw(const std::string& name,const Matrix& model,float glow,Playback playback){
     auto& asset=models.at(name);
