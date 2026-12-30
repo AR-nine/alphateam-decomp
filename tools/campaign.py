@@ -1,4 +1,4 @@
-"""Check every campaign trial against the iteration 5 regression baseline."""
+"""Check every campaign trial against the iteration 7 baseline and require a full clear."""
 from pathlib import Path
 import re
 import subprocess
@@ -15,11 +15,13 @@ def check(log):
     ids = {key for key, ok in trials}
     if len(ids) != 51 or len(trials) != 51 or "audited=111 incomplete=0" not in log:
         raise ValueError("incomplete catalog")
+    previous = BASELINE | GAINS
+    print("episode total previous current remaining")
     for ep in "1234":
         names = {key for key in ids if key.startswith(ep)}
-        print(ep, len(names), len(names & BASELINE), len(names & won), sorted(names - won))
-    print("total", len(ids), len(BASELINE), len(won))
-    lost = (BASELINE | GAINS) - won
+        print(ep, len(names), len(names & previous), len(names & won), sorted(names - won))
+    print("total", len(ids), len(previous), len(won))
+    lost = (previous | ids) - won
     if lost:
         raise ValueError(f"regressions {sorted(lost)}")
 

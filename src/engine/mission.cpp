@@ -1,6 +1,8 @@
 #include "engine/mission.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <stdexcept>
 namespace engine {
 namespace {
@@ -28,7 +30,7 @@ bool specialist(const std::string& agent,const std::string& k){
     return true;
 }
 bool contact(const std::string& k){
-    return k=="U0209" || terminal(k) || k=="OG0033" || k=="U0033" || k=="U0026" || k=="U0186" ||
+    return k=="OG0060" || k=="U0209" || terminal(k) || k=="OG0033" || k=="U0033" || k=="U0026" || k=="U0186" ||
            k=="U0188" || k=="U0071" || k=="U0067" || k=="U0057" || k=="U0038" ||
            arrow(k) || spring(k) || k=="U0164" || k=="U0181" || k=="U0184" ||
            k=="U0198" || k=="U0045" || k=="U0175" || k=="U0197B" ||
@@ -170,7 +172,7 @@ void Mission::select(unsigned i){
 }
 void Mission::apply(const World& plan){
     if(phase!=Phase::Planning) return;
-    world.wire(plan);
+    std::vector<std::pair<unsigned,Bytes>> aliases;
     auto hasName=[](const World& w,Bytes id){
         if(!id) return false;
         std::string name(reinterpret_cast<const char*>(id.data),id.size);
@@ -201,24 +203,30 @@ void Mission::apply(const World& plan){
                 break;
             }
         }
-        // Re-saved groups can rename identical rockers. Pair by closest pivot,
-        // reserving each solution object once. Do not infer wired identities.
-        if(renamed && same==other && same>1 && layout[i].kind=="U0206"){
+        // Re-saved groups can rename repeated devices. Pair by closest pivot,
+        // reserving each solution object once. Resolve wires after pairing.
+        if(renamed && same==other && same>1 && (layout[i].kind=="U0206" || layout[i].kind=="U0038" || layout[i].kind=="U0074")){
             float best=1e9f;
             for(unsigned j=0;j<plan.count;++j){
                 auto& candidate=plan.actors[j];
-                if(used[j] || hasName(world,candidate.name) || !hal::equal(candidate.kind,"U0206")) continue;
+                if(used[j] || hasName(world,candidate.name) || !hal::equal(candidate.kind,layout[i].kind.c_str())) continue;
                 float distance=std::hypot(layout[i].x-candidate.x,layout[i].y-candidate.y);
                 if(distance<best){best=distance;only=j;}
             }
             if(best<1e9f){used[only]=true;same=other=1;}
         }
         if(same==1 && other==1){
+            if(renamed) aliases.emplace_back(i,plan.actors[only].name);
             layout[i]=objects[i]=Instance(plan.actors[only]);
             world.actors[i].negative=plan.actors[only].negative;
             world.actors[i].stored=false;
         }
     }
+    // Route names belong to the saved layout. Restore original IDs before
+    // the caller releases the solution buffer.
+    for(auto& [i,name]:aliases) std::swap(world.actors[i].name,name);
+    world.wire(plan);
+    for(auto& [i,name]:aliases) std::swap(world.actors[i].name,name);
 }
 void Mission::reset(){
     phase=Phase::Planning;
@@ -249,10 +257,12 @@ void Mission::build(){
                 float reach=(spring(a.kind) || a.kind=="U0188" || a.kind=="U0186" || a.kind=="U0209")?432:((a.kind=="U0164" || b.kind=="U0164")?180:76);
                 // A seesaw pivot is 60 units from the end struck by a jumper.
                 bool rocker=b.kind=="U0206" || b.kind=="U0027";
-                float delta=along(a,b,d,rocker && (spring(a.kind) || arrow(a.kind))?66:18);
+                float delta=along(a,b,d,rocker && (spring(a.kind) || arrow(a.kind) || a.kind=="U0188")?66:18);
                 if(delta<=1 || delta>=best) continue;
                 auto parent=world.actors[i].parent;
                 if(parent<world.count && layout[parent].kind=="U0186") reach=432;
+                if(a.kind=="U0004" || (parent<world.count && layout[parent].kind=="U0004"))
+                    reach=720;
                 // Short hops clear tiles inside the takeoff footprint.
                 if(a.kind=="U0177" && arrow(b.kind) && delta<=50 && std::abs(b.z-a.z)<20){
                     bool landing=false;
@@ -315,7 +325,7 @@ void Mission::launch(unsigned id){
         auto& b=layout[i];
         if(i==id || !objects[i].visible) continue;
         if(b.kind!="U0206" && b.kind!="U0027" && b.kind!="U0175" && b.kind!="U0198" &&
-           b.kind!="OG0019B" && b.kind!="U0045" && !breakable(b.kind)) continue;
+           b.kind!="OG0019B" && b.kind!="U0004" && b.kind!="U0197B" && b.kind!="U0045" && !breakable(b.kind)) continue;
         if(drop && std::hypot(src.x-b.x,src.y-b.y)>66) continue;
         float distance=drop?src.z-b.z:along(src,b,heading,44);
         if(!drop && std::abs(src.z-b.z)> (cannon?360.f:108.f)) continue;
@@ -334,15 +344,25 @@ void Mission::laser(unsigned i){
             auto& b=layout[j];
             if(!b.visible) continue;
             if(!objects[j].visible) continue;
-            if(!mirror(b.kind) && b.kind!="OG0018B" && b.kind!="U0166" && b.kind!="U0209" && b.kind!="U0038" && b.kind!="U0075" && b.kind!="U0199" && !breakable(b.kind)) continue;
+            if(!mirror(b.kind) && b.kind!="OG0018B" && b.kind!="U0166" && b.kind!="U0209" && !breakable(b.kind)) continue;
             if(vertical){
                 if(b.kind!="U0132" || std::hypot(b.x-layout[i].x,b.y-layout[i].y)>68) continue;
                 float diff=(b.z-layout[i].z)*vertical;
                 if(diff>1 && diff<best){hit=j;best=diff;}
                 continue;
             }
-            float t=along(layout[i],b,d,32);
+            float t=along(layout[i],b,d,b.kind=="U0209"?96:(b.kind=="OG0038"?21:32));
             if(t>1 && t<best && std::abs(b.z-layout[i].z)<(b.kind=="U0209" || b.kind=="U0075"?160:80)){hit=j;best=t;}
+        }
+        // Fuses are side contacts on a ray. They do not absorb the beam.
+        if(!vertical) for(unsigned j=0;j<world.count;++j){
+            auto& fuse=layout[j];
+            if(!objects[j].visible || (fuse.kind!="U0038" && fuse.kind!="U0075" &&
+               fuse.kind!="U0199" && fuse.kind!="U0022" && fuse.kind!="U0197A")) continue;
+            float t=along(layout[i],fuse,d,fuse.kind=="U0038"?55:44);
+            if(t<=1 || t>best || std::abs(layout[i].z-fuse.z)>(fuse.kind=="U0075"?160:80)) continue;
+            unsigned target=fuse.kind=="U0199"?world.actors[j].parent:j;
+            if(target<world.count) world.actors[target].pending=true;
         }
         if(hostile && !vertical){
             auto& a=layout[i];
@@ -352,9 +372,7 @@ void Mission::laser(unsigned i){
             beams.push_back({a.x,a.y,a.x+dx,a.y+dy,a.z});
         }
         if(hit==world.count || breakable(layout[hit].kind)) break;
-        if(layout[hit].kind=="U0199" && world.actors[hit].parent<world.count)
-            world.actors[world.actors[hit].parent].pending=true;
-        else world.actors[hit].pending=true;
+        world.actors[hit].pending=true;
         if(!mirror(layout[hit].kind)) break;
         if(layout[hit].kind=="U0132"){
             if(vertical){
@@ -366,12 +384,13 @@ void Mission::laser(unsigned i){
     }
 }
 void Mission::aim(Walker& w,unsigned target){
+    if(std::getenv("ALPHA_TRACE")) std::printf("%s>%s(%.0f,%.0f)\n",layout[w.id].kind.substr(4).c_str(),target==world.count?"STOP":layout[target].kind.c_str(),objects[w.id].x,objects[w.id].y);
     if(target==world.count || ++w.steps>world.count*4){w.stopped=true;return;}
     auto& a=objects[w.id];auto& b=layout[target];
     w.target=target;w.travel=0;
     w.x=a.x;w.y=a.y;w.z=a.z;
     w.distance=std::hypot(b.x-a.x,b.y-a.y);
-    float speed=layout[w.node].kind=="U0181" || layout[w.node].kind=="U0184"?13.f:7.5f;
+    float speed=layout[w.node].kind=="U0181" || layout[w.node].kind=="U0184"?13.f:(w.jump?10.f:7.5f);
     w.duration=std::max(1u,unsigned(std::ceil(w.distance/speed)));
 }
 bool Mission::lessonReady() const {
@@ -417,6 +436,27 @@ void Mission::advance(Walker& w){
         w.carrier=512;w.stalled=0;w.jump=layout[id].kind!="U0057";
         unsigned next=edges[w.id][w.heading];
         if(next==world.count || next==id) next=edges[id][w.heading];
+        // A rocker throws its rider over a nearby floor arrow, onto the
+        // next rocker if it is in the same lane and within flight range.
+        if(layout[id].kind=="U0027" && next<world.count && arrow(layout[next].kind) &&
+           along(a,layout[next],w.heading,18)>0 && along(a,layout[next],w.heading,18)<=220 && direction(layout[next])==(w.heading^2)){
+            float best=1440;
+            for(unsigned j=0;j<world.count;++j){
+                auto& pad=layout[j];
+                if(pad.kind!="U0027" || !pad.visible || std::abs(pad.z-a.z)>72) continue;
+                float dist=along(a,pad,w.heading,18);
+                if(dist>220 && dist<best){best=dist;next=j;}
+            }
+        }
+        if(next==world.count && layout[id].kind=="U0209"){
+            float best=130;
+            for(unsigned j=0;j<world.count;++j){
+                auto& pad=layout[j];
+                if(pad.kind!="U0027" || !pad.visible || pad.z>a.z) continue;
+                float dist=std::hypot(pad.x-a.x,pad.y-a.y);
+                if(dist<best){best=dist;next=j;}
+            }
+        }
         if(next==world.count && world.actors[w.id].solver){
             w.waiting=true;return;
         }
@@ -440,6 +480,19 @@ void Mission::advance(Walker& w){
             for(unsigned i=0;i<world.count;++i){
                 if((world.actors[w.id].solver || !assigned) && world.actors[i].goal && world.actors[i].active){
                     aim(w,i);return;
+                }
+            }
+            // Follow the same row of wall switches when the approach ends
+            // at a panel and there is another unpressed control on that wall.
+            if(b.kind=="OG0019B" && world.actors[w.id].solver && !world.solved){
+                for(int side:{(w.heading+1)%4,(w.heading+3)%4}){
+                    auto j=edges[w.node][side];
+                    if(j==world.count || layout[j].kind!=b.kind || world.actors[j].active ||
+                       direction(layout[j])!=direction(b) || std::abs(layout[j].z-b.z)>10) continue;
+                    bool reserved=false;
+                    for(auto& peer:walkers)
+                        if(!peer.stopped && peer.id!=w.id && peer.target==j) reserved=true;
+                    if(!reserved){w.heading=side;aim(w,j);return;}
                 }
             }
             if(edges[w.node][w.heading]==world.count && (b.kind=="U0045" || b.kind=="U0175") &&
@@ -471,6 +524,16 @@ void Mission::advance(Walker& w){
     if(!w.jump && world.ticks%12==0) emit(Cue::Step);
     if(w.travel<w.duration) return;
     if(goal){phase=Phase::Complete;emit(Cue::Victory);return;}
+    bool airborne=w.jump;
+    // A remote signal may already have powered the panel during approach.
+    // No specialist action or press animation is required to walk past it.
+    if(world.actors[w.target].active && terminal(b.kind) && world.actors[w.id].solver && world.solved){
+        for(unsigned i=0;i<world.count;++i){
+            if(world.actors[i].goal && world.actors[i].active){
+                w.node=w.target;w.jump=false;aim(w,i);return;
+            }
+        }
+    }
     w.node=w.target;
     world.actors[w.node].pending=true;
     w.jump=spring(b.kind) || b.kind=="U0188" || b.kind=="U0186" || b.kind=="U0038";
@@ -487,6 +550,7 @@ void Mission::advance(Walker& w){
         }
         w.stopped=true;return;
     }
+    if(b.kind=="U0022") w.heading=direction(b);
     if((b.kind=="U0026" && !world.actors[w.node].active) || b.kind=="U0184" || b.kind=="U0038") w.heading=direction(b);
     // Preserve the incoming lane when landing on the side of a wide seesaw.
     if((b.kind=="U0206" || b.kind=="U0027") && edges[w.node][w.heading]==world.count &&
@@ -515,6 +579,29 @@ void Mission::advance(Walker& w){
             aim(other,edges[w.node][other.heading]);
         }
     }
+    // Pause on a rope driver while the pulse travels through the pulleys.
+    if(b.kind=="U0027" && world.actors[w.id].solver){
+        for(unsigned i=0;i<world.linkCount;++i){
+            auto& link=world.links[i];
+            if(link.rope && link.path[0]==w.node){w.wait=15;return;}
+        }
+    }
+    // A jumper can catch the higher spring across a recessed belt.
+    if(arrow(b.kind) && world.actors[w.node].active && airborne){
+        int out=direction(b);
+        auto low=edges[w.node][out];
+        if(low<world.count && layout[low].kind=="U0184" && layout[low].z<b.z && w.z>=b.z){
+            float nearest=480;
+            unsigned landing=world.count;
+            for(unsigned j=0;j<world.count;++j){
+                auto& pad=layout[j];
+                if(!pad.visible || pad.kind!="U0177" || pad.z<=b.z || pad.z-b.z>432) continue;
+                float distance=along(b,pad,out,18);
+                if(distance>along(b,layout[low],out,18) && distance<nearest){nearest=distance;landing=j;}
+            }
+            if(landing<world.count){w.heading=out;w.jump=true;aim(w,landing);return;}
+        }
+    }
     if(arrow(b.kind)){
         if(!world.actors[w.node].active){
             w.turns.emplace_back(w.node,w.heading);
@@ -535,7 +622,7 @@ void Mission::advance(Walker& w){
     else if(world.actors[w.node].target || emitter(b.kind) || b.kind=="U0045" || b.kind=="U0175"){
         emit(Cue::Button);w.wait=15;return;
     }
-    if(edges[w.node][w.heading]==world.count && world.actors[w.id].solver && (launcher(b.kind) || world.solved)){
+    if(edges[w.node][w.heading]==world.count && world.actors[w.id].solver && (launcher(b.kind) || b.kind=="U0022" || world.solved)){
         w.waiting=true;return;
     }
     aim(w,edges[w.node][w.heading]);
@@ -550,6 +637,9 @@ void Mission::explode(unsigned index){
         world.actors[i].pending=true;
     }
     if(center.kind=="U0197A") objects[index].visible=false;
+    // A beam continues past debris after a projectile clears the line.
+    for(unsigned i=0;i<world.count;++i)
+        if(world.actors[i].active && (layout[i].kind=="U0198" || layout[i].kind=="U0204")) laser(i);
 }
 void Mission::mechanisms(){
     for(unsigned i=0;i<world.count;++i){
@@ -649,11 +739,16 @@ void Mission::simulate(){
             if(obstacle) continue;
             w.obstructed=0;
         }
-        if(w.carrier>=world.count && !specialist(a.kind,layout[w.target].kind) && w.travel+1>=w.duration){w.stopped=true;continue;}
+        if(w.carrier>=world.count && !world.actors[w.target].active && !specialist(a.kind,layout[w.target].kind) && w.travel+1>=w.duration){w.stopped=true;continue;}
         advance(w);
         moving|=!w.stopped;
     }
     for(auto& impact:impacts) moving|=impact.remaining!=0;
+    for(unsigned i=0;i<world.count;++i) moving|=world.actors[i].pending;
+    for(unsigned j=0;j<world.linkCount;++j){
+        auto& link=world.links[j];
+        moving|=link.progress && link.progress<link.size;
+    }
     if(!moving && world.training && phase==Phase::Running){
         reset();emit(Cue::Invalid);return;
     }
@@ -678,6 +773,7 @@ void Mission::tick(){
         }
         if(!a.active) continue;
         if(!a.age && layout[i].kind=="U0197A") explode(i);
+        if(!a.age && std::getenv("ALPHA_TRACE")) std::printf("+%s(%.0f,%.0f)\n",layout[i].kind.c_str(),layout[i].x,layout[i].y);
         if(!a.age && emitter(layout[i].kind)) laser(i);
         auto& kind=layout[i].kind;
         if(!a.age && (kind=="U0206" || kind=="U0027" || kind=="U0038" || kind=="U0075" || kind=="U0017")) launch(i);

@@ -15,6 +15,25 @@ int main(){
         for(unsigned i=0;i<world.count;++i) actors.emplace_back(world.actors[i]);
         return Mission(world,actors);
     };
+    auto panels=load(
+        "T0011;runner;0;100;0;0;0;0;1;S;Solver;x;\n"
+        "OG0019B;a;0;0;0;0;0;0;1;S;Activate;gate;\n"
+        "OG0019B;b;200;0;0;0;0;0;1;S;Activate;gate;\n"
+        "OG0019A;door;200;-100;0;0;0;0;1;S;Tagname;gate;S;Goal;x;I;Number;2;\n");
+    panels.run();
+    for(int i=0;i<180;++i) panels.tick();
+    CHECK(world.actors[1].active && world.actors[2].active && panels.state()==Phase::Complete);
+
+    auto beam=load(
+        "T0015;runner;0;60;0;0;0;0;1;S;Solver;x;\n"
+        "U0198;source;0;0;0;0;0;0;1;\n"
+        "U0038;fuse;45;-100;0;1.5708;0;0;-1;\n"
+        "OG0018B;sensor;0;-240;0;0;0;0;1;\n"
+        "U0038;behind;0;-360;0;0;0;0;1;\n");
+    beam.run();
+    for(int i=0;i<14;++i) beam.tick();
+    CHECK(world.actors[2].active && world.actors[3].active && !world.actors[4].active);
+
     auto payload=load(
         "T0011;runner;0;60;0;0;0;0;1;S;Solver;x;\n"
         "U0206;rocker;0;0;0;0;0;0;1;S;Cpnd;;\n"
