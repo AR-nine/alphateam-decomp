@@ -1,9 +1,31 @@
 #pragma once
 #include "world.hpp"
 #include <sstream>
+#include <map>
 #include <vector>
 #include <algorithm>
 namespace engine {
+struct Subtitles {
+    std::map<std::string,std::map<unsigned,std::string>> tracks;
+    explicit Subtitles(Bytes bytes){
+        if(!bytes) return;
+        std::istringstream lines(std::string(reinterpret_cast<const char*>(bytes.data),bytes.size));
+        std::string line,name,body;
+        while(std::getline(lines,line)){
+            if(!line.empty() && line.back()=='\r') line.pop_back();
+            std::istringstream row(line);
+            unsigned tick;
+            if(row>>name>>tick && std::getline(row>>std::ws,body) && !body.empty())
+                tracks[name][tick]=body;
+        }
+    }
+    std::string at(const std::string& name,unsigned tick) const {
+        auto track=tracks.find(name);
+        if(track==tracks.end()) return {};
+        auto next=track->second.upper_bound(tick);
+        return next==track->second.begin()?std::string{}:std::prev(next)->second;
+    }
+};
 struct Sequence {
     struct Clip {std::string name; Bytes pcm; unsigned ticks;};
     std::vector<Clip> intro,outro;
@@ -36,7 +58,7 @@ struct Sequence {
         if(id=="CREDITS") add(intro,"MMOUTRO1");
         add(intro,id+"LOAD");
         for(unsigned i=1;i<=3;++i)
-            add(rant?outro:intro,id+"OGEL"+std::to_string(i));
+            add(rant && i>1?outro:intro,id+"OGEL"+std::to_string(i));
         add(outro,id+"OUTRO");
     }
 };

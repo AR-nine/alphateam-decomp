@@ -29,6 +29,7 @@ public:
     void centered(Rect,float,unsigned,const std::string&);
     void cue(hal::IAudio&,const std::string&);
     bool debug=false,objective=false;
+    void subtitle(const std::string&);
     void caption(const std::string&);
     int hot=-1,pressed=-1;
     float cursorX=0,cursorY=0;

@@ -355,6 +355,9 @@ void Hud::cue(hal::IAudio& audio,const std::string& key){
 }
 void Hud::caption(const std::string& level){
     auto line=localized(Catalog::id(level),"adventure load");
+    subtitle(line);
+}
+void Hud::subtitle(const std::string& line){
     if(line.empty()) return;
     panels.clear();letters.clear();
     quad(panels,132,568,888,122,ink,0,0,0,0,.85f);

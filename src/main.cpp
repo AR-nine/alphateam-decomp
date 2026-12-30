@@ -50,6 +50,7 @@ int main(int argc,char** argv) try {
     if(explicitRoot) root=fs::u8path(argv[first++]);
     auto disk=hal::mount(root.u8string().c_str());
     engine::Resources resources{*disk};
+    engine::Subtitles subtitles(disk->read("OGEL_RU.SUB"));
     std::vector<std::string> names;
     if(!hal::listMembers(disk->read("Etc.pac"),[](hal::Bytes name,void* ctx){
         static_cast<std::vector<std::string>*>(ctx)->emplace_back(reinterpret_cast<const char*>(name.data),name.size);
@@ -443,11 +444,17 @@ int main(int argc,char** argv) try {
                     }
                     drawScene();
                     if(credits) hud->credits(1+reelTick/300);
+                    else if(dialog){
+                        host->scaleOverlay(true);
+                        auto line=subtitles.at(clips[index].name,reelTick);
+                        hud->subtitle(line);
+                        if(reel) std::printf("subtitle %s bytes=%zu\n",clips[index].name.c_str(),line.size());
+                    }
                     else if(speech && clips[index].name.find("LOAD_")!=std::string::npos){
                         host->scaleOverlay(true);
                         hud->caption(levelName);
                     }
-                    if(reel) host->capture((levels[current]+"-scene"+std::to_string(index)+".bmp").c_str());
+                    if(reel) host->capture((levels[current]+(ending?"-ending":"-scene")+std::to_string(index)+".bmp").c_str());
                     host->present();
                     if(reel) break;
                     std::this_thread::sleep_for(std::chrono::milliseconds(8));

@@ -64,6 +64,8 @@ int main(int argc,char** argv){
     if(argc>1){
         disk=hal::mount(argv[1]);
         auto archive=disk->read("Etc.pac");
+        auto local=disk->read("OGEL_RU.SUB");
+        engine::Subtitles subtitles(local);
         unsigned dialogue=0;
         for(auto id:{"M1010","M1080","M2010","M2100","M3010","M3060","M3100","M4010","M4070"}){
             auto data=hal::member(archive,(std::string(id)+".PUZ").c_str());
@@ -73,7 +75,16 @@ int main(int argc,char** argv){
             CHECK(queue.endGame==(std::string(id)=="M4070"));
             for(auto bank:{&queue.intro,&queue.outro}) for(auto& clip:*bank){
                 CHECK(clip.ticks>0);
-                if(clip.name.find("OGEL")!=std::string::npos) ++dialogue;
+                if(clip.name.find("OGEL")!=std::string::npos){
+                    ++dialogue;
+                    CHECK((bank==&queue.intro)==(clip.name.find("OGEL1_")!=std::string::npos));
+                    if(local){
+                        CHECK(!subtitles.at(clip.name,0).empty());
+                        auto& cues=subtitles.tracks.at(clip.name);
+                        CHECK(cues.size()>=2 && cues.rbegin()->first<clip.ticks);
+                        for(auto& cue:cues) CHECK(subtitles.at(clip.name,cue.first)==cue.second);
+                    }
+                }
             }
         }
         CHECK(dialogue==12);
