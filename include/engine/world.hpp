@@ -26,7 +26,7 @@ struct World {
     unsigned linkCount;
     Actor actors[512];
     void wire(const World&);
-    uint32_t count,ticks;
+    uint32_t count,ticks,training;
     bool solved;
     bool parse(Bytes puz);
     bool signal(const char* tag);

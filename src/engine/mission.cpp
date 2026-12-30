@@ -320,8 +320,20 @@ void Mission::aim(Walker& w,unsigned target){
     float speed=layout[w.node].kind=="U0181" || layout[w.node].kind=="U0184"?13.f:7.5f;
     w.duration=std::max(1u,unsigned(std::ceil(w.distance/speed)));
 }
+bool Mission::lessonReady() const {
+    if(world.training<2) return true;
+    const char* sinks[]={"","","U0188","U0204","U0027"};
+    for(unsigned i=0;i<world.linkCount;++i){
+        auto& link=world.links[i];
+        if(link.size<2 || layout[link.path[link.size-1]].kind!=sinks[world.training]) continue;
+        bool valid=true;
+        for(unsigned j=0;j<link.size;++j) valid&=layout[link.path[j]].visible;
+        if(valid && (world.training!=4 || (link.rope && link.size>2))) return true;
+    }
+    return false;
+}
 void Mission::run(){
-    if(phase!=Phase::Planning) return;
+    if(phase!=Phase::Planning || !lessonReady()) return;
     reset();build();
     for(unsigned i=0;i<world.count;++i)
         if(layout[i].kind=="OG0020" && !world.actors[i].tag) world.actors[i].pending=true;
@@ -549,6 +561,9 @@ void Mission::simulate(){
         advance(w);
         moving|=!w.stopped;
     }
+    if(!moving && world.training && phase==Phase::Running){
+        reset();emit(Cue::Invalid);return;
+    }
     if(!moving && phase==Phase::Running){phase=Phase::Blocked;emit(Cue::Fail);}
 }
 void Mission::tick(){
@@ -577,6 +592,16 @@ void Mission::tick(){
     }
     if(phase!=Phase::Running) return;
     mechanisms();
+    if(world.training){
+        // These PUZ have no Goal actor. Count contacts, not elapsed time.
+        const char* targets[]={"","U0205","U0188","U0204","U0027"};
+        unsigned found=0,done=0;
+        for(unsigned i=0;i<world.count;++i) if(layout[i].kind==targets[world.training]){
+            ++found;
+            if(world.actors[i].active && world.actors[i].age>=(world.training==1?0u:24u)) ++done;
+        }
+        if(found && done==found){phase=Phase::Complete;emit(Cue::Victory);return;}
+    }
     simulate();
 }
 }

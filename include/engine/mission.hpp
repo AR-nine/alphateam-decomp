@@ -52,6 +52,7 @@ public:
     void select(unsigned);
     void apply(const World&);
     void reset();
+    bool lessonReady() const;
     void run();
     void tick();
 };

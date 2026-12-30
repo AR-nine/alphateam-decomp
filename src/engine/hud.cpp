@@ -61,8 +61,10 @@ void Hud::text(float x,float baseline,float height,unsigned color,const std::str
     for(unsigned char ch:s){
         if(ch<33 || unsigned(86+18*(ch-32))>font.size){x+=height*.45f;continue;}
         auto p=font.data+86+18*(ch-33);
-        int u=half(p),v=half(p+2),h=half(p+4),w=half(p+10);
-        quad(half(p+16)?extended:letters,x-half(p+8)*k,baseline+(half(p+6)-h)*k,w*k,h*k,
+        int u=half(p),v=half(p+2),ascent=half(p+4),w=half(p+10);
+        // FNT2 stores ascent and descent separately. Crop neither descenders nor accents.
+        int h=ascent+half(p+6);
+        quad(half(p+16)?extended:letters,x-half(p+8)*k,std::round(baseline)-ascent*k,w*k,h*k,
             color,(u+.35f)/256.f,(v+.35f)/256.f,(w-.7f)/256.f,(h-.7f)/256.f);
         x+=half(p+12)*k;
     }
@@ -81,6 +83,17 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
     text(455,30,13,muted,ru?cp1251(u8"ESC   МЕНЮ     M   МУЗЫКА"):"ESC   MENU     M   MUSIC");
     quad(panels,980,10,156,27,accent);
     text(1001,30,15,ink,ru?cp1251(localizedStates[unsigned(phase)]):states[unsigned(phase)]);
+    if(m.data().training){
+        const char* en[]={"","Space: follow all four floor arrows","L: power switch, then lift","L: motor, then laser","L: winch, pulley, then seesaw"};
+        const char* rus[]={"",u8"Пробел: пройди четыре стрелки",u8"L: выключатель, затем подъёмник",u8"L: мотор, затем лазер",u8"L: лебёдка, блок, затем качели"};
+        auto id=m.data().training;
+        std::string tip=ru?cp1251(rus[id]):en[id];
+        if(!plan) tip=ru?cp1251(u8"Наблюдай за агентом"):"Watch the agent";
+        else if(id>1 && m.lessonReady()) tip=ru?cp1251(u8"Связь готова. Нажми пробел"):"Connected. Press Space";
+        else if(!box.route.empty()) tip+="  ["+std::to_string(box.route.size())+"]";
+        quad(panels,18,65,530,39,ink);
+        text(32,91,16,gold,tip);
+    }
     auto& tools=m.inventory();
     quad(panels,0,614,1152,106,ink,0,0,0,0,.96f);
     text(16,637,14,cyan,(ru?cp1251(u8"ГАДЖЕТЫ   "):"TOOLBOX   ")+std::to_string(tools.size()));
@@ -235,7 +248,7 @@ void Hud::panel(const Panel& panel,const std::string& level,bool silent,bool eff
     auto labels=panel.buttons(silent,effects,ru,profile?profile->volume:75);
     if(profile && home){
         auto score=std::to_string(profile->stars.size());
-        text(66,343,14,cyan,(ru?cp1251(u8"ЗВЕЗДЫ   "):"STARS   ")+score+" / 51");
+        text(66,343,14,cyan,(ru?cp1251(u8"ЗВЁЗДЫ   "):"STARS   ")+score+" / 51");
         text(245,343,13,muted,ru?cp1251(silent?u8"M  МУЗЫКА ВЫКЛ":u8"M  МУЗЫКА ВКЛ"):(silent?"M  MUSIC OFF":"M  MUSIC ON"));
     }
     for(int i=0;i<int(labels.size());++i){
@@ -246,7 +259,7 @@ void Hud::panel(const Panel& panel,const std::string& level,bool silent,bool eff
         text(89,y+35,19,on?ink:white,labels[i]);
         text(374,y+35,18,on?ink:cyan,">");
     }
-    text(66,682,12,muted,ru?cp1251(u8"ВВЕРХ / ВНИЗ   ВЫБОР     ENTER   ПРИНЯТЬ"):"UP / DOWN    SELECT      ENTER    CONFIRM");
+    text(66,682,13,muted,ru?cp1251(u8"СТРЕЛКИ   ВЫБОР     ENTER   ПРИНЯТЬ"):"UP / DOWN    SELECT      ENTER    CONFIRM");
     if(!home){
         quad(panels,536,92,562,536,ink);
         quad(panels,536,92,562,4,cyan);

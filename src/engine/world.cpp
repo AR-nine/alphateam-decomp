@@ -20,7 +20,7 @@ static int coordinate(Bytes b){
     return neg?-v:v;
 }
 bool World::parse(Bytes puz){
-    ticks=count=0;
+    ticks=count=training=0;
     solved=false;
     if(!puz) return false;
     auto line=[&](){
@@ -30,10 +30,19 @@ bool World::parse(Bytes puz){
         return b;
     };
     if(!equal(line(),"PUZVER 1")) return false;
+    bool options=false;
     unsigned parent=512;
     while(puz){
         Bytes row=line();
-        if(equal(row,"--") || (row.size>=7 && hal::equal({row.data,7},"Option "))) break;
+        if(equal(row,"--")){options=true;continue;}
+        if(row.size>=7 && hal::equal({row.data,7},"Option ")){
+            if(equal(field(row,';'),"option Training")){
+                auto id=coordinate(row);
+                if(id>=1 && id<=4) training=id;
+            }
+            continue;
+        }
+        if(options) continue;
         auto take=[&](){return field(row,';');};
         Bytes kind=take();
         if(!row || equal(kind,"Camera")) continue;

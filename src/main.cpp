@@ -385,6 +385,13 @@ int main(int argc,char** argv) try {
                 if(input.page && !automatic){page=input.page;break;}
                 {
                     if(input.reset) mission->reset();
+                    if(world.training && input.click && mission->state()==engine::Phase::Planning){
+                        float x=(input.x+1)*576,y=(1-input.y)*360;
+                        if(x>=18 && x<548 && y>=65 && y<104){
+                            input.click=false;
+                            input.activate=mission->lessonReady();
+                        }
+                    }
                     if(!automatic){
                         toolbox.handle(input,engine::camera(cx,cy,zoom));
                         rejected=toolbox.invalid && (input.click || input.put);

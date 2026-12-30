@@ -1,6 +1,7 @@
 #include "engine/toolbox.hpp"
 #include "hal/host.hpp"
 #include <cstdio>
+#include <sstream>
 #include <string>
 #define CHECK(x) do { if(!(x)){std::fprintf(stderr,"Failed at %d: %s\n",__LINE__,#x);return 1;} } while(false)
 
@@ -20,7 +21,30 @@ int main(int argc,char** argv){
     std::unique_ptr<hal::Storage> disk;
     if(argc>1){
         disk=hal::mount(argv[1]);
-        level=hal::member(disk->read("Etc.pac"),"M1010.PUZ");
+        auto archive=disk->read("Etc.pac");
+        for(unsigned lesson=1;lesson<=4;++lesson){
+            auto key="M00"+std::to_string(lesson)+"0.PUZ";
+            auto w=std::make_unique<engine::World>();
+            CHECK(w->parse(hal::member(archive,key.c_str())) && w->training==lesson);
+            std::vector<engine::Instance> list;
+            for(unsigned i=0;i<w->count;++i) list.emplace_back(w->actors[i]);
+            engine::Mission m(*w,list);
+            if(lesson>1){
+                m.run();CHECK(m.state()==engine::Phase::Planning);
+                const char* routes[]={"","","U0045 U0188","U0175 U0204","U0078 U0074 U0027"};
+                std::vector<unsigned> ids;
+                std::istringstream path(routes[lesson]);
+                std::string k;
+                while(path>>k) for(unsigned i=0;i<w->count;++i) if(list[i].kind==k) ids.push_back(i);
+                CHECK(m.connect(ids) && m.lessonReady());
+            }
+            m.run();
+            CHECK(m.state()==engine::Phase::Running);
+            for(int t=0;t<300;++t) m.tick();
+            std::printf("%s lesson=%u state=%d\n",key.c_str(),lesson,int(m.state()));
+            CHECK(m.state()==engine::Phase::Complete && !m.consume(engine::Cue::Fail));
+        }
+        level=hal::member(archive,"M1010.PUZ");
     }
     engine::World world{};
     CHECK(world.parse(level));
