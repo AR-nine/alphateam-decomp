@@ -12,7 +12,8 @@
 int main(int argc,char** argv) try {
     const bool smoke=argc>1 && std::strcmp(argv[1],"--smoke")==0;
     bool showcase=argc>1 && std::strcmp(argv[1],"--showcase")==0;
-    bool preview=argc>1 && std::strcmp(argv[1],"--intro-test")==0;
+    bool playback=argc>1 && std::strcmp(argv[1],"--intro-play")==0;
+    bool preview=playback || (argc>1 && std::strcmp(argv[1],"--intro-test")==0);
     bool headless=argc>1 && std::strcmp(argv[1],"--headless")==0;
     bool audit=argc>1 && std::strcmp(argv[1],"--audit")==0;
     bool full=argc>1 && std::strcmp(argv[1],"--gl-audit")==0;
@@ -69,14 +70,16 @@ int main(int argc,char** argv) try {
     if(smoke || tour) throw std::runtime_error("Rebuild with DESKTOP=ON");
     headless=true;
 #endif
+#ifdef DESKTOP
     if(host && (preview || (home && !showcase))){
-        auto path=fs::absolute(argv[0]).parent_path()/"intro.cache";
-        if(!fs::exists(path)) path=path.parent_path().parent_path()/"intro.cache";
-        if(auto movie=hal::video(path)){
-            if(!hal::intro(*host,*movie,preview)) return 0;
+        auto before=std::chrono::steady_clock::now();
+        if(auto movie=hal::video(root/"lmiintro.avi")){
+            std::printf("AVI index %.1f ms frames=%u\n",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-before).count(),movie->count());
+            if(!hal::intro(*host,*movie,preview && !playback)) return preview?2:0;
             if(preview) return 0;
-        }else if(preview) throw std::runtime_error("Missing or invalid intro.cache");
+        }else if(preview) throw std::runtime_error("Missing IV50 decoder or invalid AVI");
     }
+#endif
     for(;;){
         if(host) host->clearScene();
         auto levelName=levels[current].c_str();

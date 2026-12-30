@@ -1,6 +1,7 @@
 #include "engine/effects.hpp"
 #include "engine/menu.hpp"
-#include "hal/video.hpp"
+#include "hal/avi.hpp"
+#include <sstream>
 #include <fstream>
 #include <algorithm>
 #include <stdexcept>
@@ -30,25 +31,7 @@ int main(){
         panel.show(state);
         check(panel.buttons(false,true).size()==3);
     }
-    const char* path="synthetic-video.tmp";
-    std::vector<uint8_t> bytes(30+5880+460800,0);
-    auto set=[&](unsigned p,unsigned v){
-        for(int i=0;i<4;++i) bytes[p+i]=uint8_t(v>>(i*8));
-    };
-    std::memcpy(bytes.data(),"ATV1",4);
-    set(4,1);set(8,5880);set(12,0x20001);set(16,22050);set(20,88200);set(24,0x100004);
-    std::fill(bytes.end()-460800,bytes.end(),128);
-    bytes[5910]=16;bytes[5911]=235;
-    auto save=[&](size_t n){std::ofstream(path,std::ios::binary).write(reinterpret_cast<char*>(bytes.data()),n);};
-    save(bytes.size()-1);
-    check(!hal::video(path));
-    save(bytes.size());
-    auto v=hal::video(path);
-    hal::Image im{};
-    check(v && v->audio().size==5898 && v->frame(0,im) && !v->frame(1,im));
-    check(im.width==640 && im.height==480 && im.rgba[0]==0 && im.rgba[4]==255);
-    v.reset();
-    set(4,0xffffffffu);save(bytes.size());
-    check(!hal::video(path));
-    std::filesystem::remove(path);
+    hal::Avi avi;
+    std::istringstream bad("RIFFxxxxAVI LIST");
+    check(!avi.index(bad));
 }

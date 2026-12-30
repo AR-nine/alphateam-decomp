@@ -9,6 +9,7 @@
 #include <SDL_opengl.h>
 #include <algorithm>
 #include <map>
+#include <atomic>
 #include <SDL_mixer.h>
 #if defined(_WIN32) && !defined(_WIN64)
 #define GL_CALL __stdcall
@@ -194,6 +195,11 @@ class Desktop final: public Host {
     std::map<const uint8_t*,std::vector<uint8_t>> stereo;
     Mix_Chunk* loop=nullptr;
     bool sound=false;
+    std::atomic<unsigned> mixed{0};
+    static void SDLCALL countAudio(int,void*,int len,void* user){
+        static_cast<Desktop*>(user)->mixed.fetch_add(unsigned(len),std::memory_order_relaxed);
+    }
+    unsigned movieBytes() const override {return mixed.load(std::memory_order_relaxed);}
 public:
     void init(const char* levelName){
         SDL_SetMainReady();
@@ -213,7 +219,7 @@ public:
         std::printf("Shaders ready\n");
         for(int i=0;i<SDL_NumJoysticks() && !pad;++i)
             if(SDL_IsGameController(i)) pad=SDL_GameControllerOpen(i);
-        sound=SDL_Init(0x10)==0 && Mix_OpenAudio(22050,0x8010,2,1024)==0;
+        sound=SDL_Init(0x10)==0 && Mix_OpenAudio(22050,0x8010,2,512)==0;
         if(sound){Mix_ReserveChannels(1);Mix_Volume(0,32);}
         std::printf("Mixer %s\n",sound?"ready":SDL_GetError());
     }
@@ -292,6 +298,8 @@ public:
         if(b.size<=18 || word(b.data)!=0x20001 || word(b.data+4)!=22050 ||
            word(b.data+12)!=0x100004 || (b.size-18)%4) return false;
         loop=Mix_QuickLoad_RAW(const_cast<uint8_t*>(b.data+18),b.size-18);
+        mixed=0;
+        if(!repeat && !Mix_RegisterEffect(0,countAudio,nullptr,this)) return false;
         return loop && Mix_PlayChannelTimed(0,loop,repeat?-1:0,-1)==0;
     }
     bool play(Bytes b) override {
