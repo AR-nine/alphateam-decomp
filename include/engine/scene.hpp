@@ -37,6 +37,7 @@ inline ScreenPoint unproject(const Matrix& m,float x,float y,float z){
     return {px,py,project(m,px,py,z).valid};
 }
 struct Batch {
+    Motion hazard=Motion::Rest;
     int action=-1;
     std::vector<Vertex> vertices;
     unsigned mesh=0,base=0,light=0;
@@ -55,6 +56,7 @@ struct Model {
     unsigned shapes=0;
     std::function<void(Model&,Playback)> animate;
     unsigned fallTicks=0,openingTicks=0,victoryTicks=0;
+    std::map<Motion,std::string> voices;
     Playback previous;
 };
 Model parseModel(Bytes bytes);

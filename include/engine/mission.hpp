@@ -11,6 +11,10 @@ class Mission {
         std::vector<std::pair<unsigned,int>> turns;
         bool stopped=false,jump=false,waiting=false,threshold=false,corner=false;
         float viaX=0,viaY=0;
+        bool wall=false;
+        float ladder=-1;
+        unsigned landing=0;
+        Motion launch=Motion::Jump;
         unsigned liftWait=0,stalled=0,obstructed=0,carrier=512;
         float x=0,y=0,z=0,distance=0,supported=1;
         unsigned duration=0;
@@ -25,13 +29,25 @@ class Mission {
     std::vector<Surface> surfaces;
     using Wall=std::array<std::array<float,3>,3>;
     std::vector<Wall> walls;
-    bool wallBetween(const Instance&,const Instance&,float) const;
+    float wallDistance(const Instance&,const Instance&,float) const;
     void collectSurfaces();
     float supportedWalk(const Instance&,const Instance&) const;
     std::vector<unsigned> tools;
     std::vector<Walker> walkers;
     std::vector<std::array<unsigned,4>> edges;
-    struct Fall {unsigned id,start;float dx,dy;};
+    struct Fall {
+        unsigned id,start;
+        float dx,dy;
+        Motion medium=Motion::Rest;
+        float surface=0;
+        unsigned contact=0;
+    };
+    std::vector<std::pair<Surface,Motion>> hazards;
+    void beginFall(unsigned,float,float);
+    struct Collision {unsigned id,start;float dx,dy;};
+    std::vector<Collision> collisions;
+    void collide(Walker&);
+    std::array<float,4> path(const Walker&,float) const;
     std::vector<Fall> falls;
     std::vector<std::pair<unsigned,unsigned>> shocks;
     unsigned events=0;
@@ -65,7 +81,13 @@ public:
     unsigned panelIndex() const;
     unsigned doorIndex() const;
     static constexpr unsigned dropTicks=56;
+    unsigned collided() const {return collisions.empty()?world.count:collisions.back().id;}
+    unsigned failureDelay() const;
     unsigned shocked() const {return shocks.empty()?world.count:shocks.back().first;}
+    std::array<float,2> fallDirection() const {
+        if(falls.empty()) return {};
+        return {falls.back().dx,falls.back().dy};
+    }
     unsigned fallen() const {return falls.empty()?world.count:falls.back().id;}
     // Keep the collision body at the last supported point. Only the visual
     // transform descends, so it cannot trip switches on a lower floor.

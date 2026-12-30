@@ -68,7 +68,19 @@ void Effects::update(const Mission& m,const Toolbox& box,const std::vector<Insta
             continue;
         }
         bool agent=o.kind[0]=='T';
-        if(shadows && (agent || o.kind[0]=='U') && m.displayed(i).playback.motion!=Motion::Fall && m.displayed(i).playback.motion!=Motion::LoseBalance){
+        auto visual=m.displayed(i);
+        auto motion=visual.playback.motion;
+        bool immersed=motion==Motion::Water || motion==Motion::Magma || motion==Motion::Goo || motion==Motion::Foliage;
+        if(immersed && particles && visual.visible && visual.playback.tick<26){
+            float f=visual.playback.tick/26.f;
+            unsigned tint=motion==Motion::Water?0x9ceafa:motion==Motion::Magma?0xff7621:0x90bf47;
+            for(int j=0;j<12;++j){
+                float r=12+f*(34+8*(j%3));
+                disc(visual.x+r*std::cos(j*.524f),visual.y+r*std::sin(j*.524f),
+                     visual.z+8+200*f*(1-f),6,tint,1-f,true);
+            }
+        }
+        if(shadows && (agent || o.kind[0]=='U') && !immersed && motion!=Motion::Fall && motion!=Motion::LoseBalance){
             float floor=o.z-260;
             for(auto& p:box.platforms())
                 if(p.contains(o.x,o.y) && p.z<=o.z+4) floor=std::max(floor,p.z);

@@ -6,6 +6,47 @@
 #define CHECK(x) do { if(!(x)){std::fprintf(stderr,"Failed at %d: %s\n",__LINE__,#x);return 1;} } while(false)
 
 int main(int argc,char** argv){
+    using engine::Motion;
+    // A ladder breaks a walk into level approach, vertical climb and level exit.
+    for(int dir:{-1,1}){
+        int z=dir<0?144:0;
+        std::string data="PUZVER 1\nT0011;a;0;0;"+std::to_string(z)+";0;0;0;1;S;Solver;x;\n"
+            "OG0040;l;0;-80;0;0;0;0;1;\nU0179;b;0;-160;"+std::to_string(144-z)+";0;0;0;1;\n";
+        auto w=std::make_unique<engine::World>();
+        CHECK(w->parse({reinterpret_cast<const uint8_t*>(data.data()),uint32_t(data.size())}));
+        std::vector<engine::Instance> list;
+        for(unsigned i=0;i<w->count;++i) list.emplace_back(w->actors[i]);
+        engine::Mission route(*w,list);
+        route.run();
+        unsigned climbed=0;
+        for(int tick=0;tick<100;++tick){
+            float last=list[0].z;
+            route.tick();
+            if(route.displayed(0).playback.motion!=(dir>0?Motion::ClimbUp:Motion::ClimbDown)) continue;
+            CHECK(std::abs(list[0].y+80)<.01f && (list[0].z-last)*dir>0);
+            ++climbed;
+        }
+        CHECK(climbed>30 && list[0].z==144-z && list[0].y==-160);
+    }
+    {
+        std::string data="PUZVER 1\nT0011;a;0;0;0;0;0;0;1;S;Solver;x;\n"
+            "U0027;pad;0;-80;0;0;0;0;1;\nU0179;b;0;-240;0;0;0;0;1;\nU0179;c;0;-400;0;0;0;0;1;\n";
+        auto w=std::make_unique<engine::World>();
+        CHECK(w->parse({reinterpret_cast<const uint8_t*>(data.data()),uint32_t(data.size())}));
+        std::vector<engine::Instance> list;
+        for(unsigned i=0;i<w->count;++i) list.emplace_back(w->actors[i]);
+        engine::Mission route(*w,list);
+        route.run();
+        bool launched=false,landed=false,resumed=false;
+        for(int tick=0;tick<90;++tick){
+            route.tick();
+            auto clip=route.displayed(0).playback.motion;
+            launched|=clip==Motion::Launch && list[0].z>60;
+            landed|=launched && clip==Motion::Land && list[0].z==0;
+            resumed|=landed && clip==Motion::Run;
+        }
+        CHECK(resumed);
+    }
     // Synthetic layout using the same roles as M1010. Local integration reads the real PUZ.
     std::string source="PUZVER 1\n";
     auto add=[&](std::string id,int x,int y,std::string props){
@@ -141,6 +182,82 @@ int main(int argc,char** argv){
         std::vector<engine::Instance> list;
         for(unsigned i=0;i<puzzle->count;++i) list.emplace_back(puzzle->actors[i]);
         engine::Scene scene({*disk},nullptr);
+        {
+            auto device=std::make_unique<engine::World>();
+            CHECK(device->parse(hal::member(disk->read("Etc.pac"),"M2080_SOLVED.PUZ")));
+            std::vector<engine::Instance> actors;
+            for(unsigned i=0;i<device->count;++i) actors.emplace_back(device->actors[i]);
+            engine::Mission fuse(*device,actors);
+            bool checked=false;
+            for(unsigned i=0;i<device->count;++i){
+                auto parent=device->actors[i].parent;
+                if(actors[i].kind!="T0015" || parent>=device->count || actors[parent].kind!="U0022") continue;
+                device->actors[parent].active=true;
+                device->actors[parent].age=10;
+                CHECK(fuse.displayed(i).playback.motion==Motion::Gadget);
+                fuse.reset();
+                CHECK(fuse.displayed(i).playback.motion==Motion::Idle);
+                checked=true;
+            }
+            CHECK(checked);
+        }
+        scene.load("E1010");
+        {
+            auto stock=std::make_unique<engine::World>();
+            CHECK(stock->parse(hal::member(disk->read("Etc.pac"),"M1010.PUZ")));
+            std::vector<engine::Instance> original;
+            for(unsigned i=0;i<stock->count;++i) original.emplace_back(stock->actors[i]);
+            engine::Mission impact(*stock,original,&scene);
+            impact.run();
+            for(int i=0;i<200 && impact.collided()==stock->count;++i) impact.tick();
+            auto id=impact.collided();
+            CHECK(id<stock->count && impact.fallen()==stock->count && !impact.open());
+            CHECK(original[id].y<-320 && original[id].y>-370);
+            CHECK(impact.displayed(id).playback.motion==Motion::Impact);
+            for(int i=0;i<10;++i) impact.tick();
+            CHECK(impact.displayed(id).y>original[id].y);
+            impact.reset();
+            CHECK(impact.collided()==stock->count);
+        }
+        for(auto [environment,medium]:{std::pair{"E2060",Motion::Magma},std::pair{"E3010",Motion::Water}}){
+            scene.load(environment);
+            auto env=scene.model(environment);
+            CHECK(env);
+            bool found=false;
+            for(auto& batch:env->batches) found|=batch.second.hazard==medium;
+            CHECK(found);
+            std::string data=std::string("PUZVER 1\n")+environment+";Environment;0;0;0;0;1;0;0;\n"
+                "T0011;a;0;0;0;0;0;0;1;S;Solver;x;\nU0179;b;0;-15;0;0;0;0;1;\n";
+            auto trial=std::make_unique<engine::World>();
+            CHECK(trial->parse({reinterpret_cast<const uint8_t*>(data.data()),uint32_t(data.size())}));
+            bool submerged=false;
+            for(auto& floor:env->floors){
+                if(submerged) break;
+                for(int heading=0;heading<4 && !submerged;++heading){
+                    std::vector<engine::Instance> actors;
+                    for(unsigned i=0;i<trial->count;++i) actors.emplace_back(trial->actors[i]);
+                    auto& agent=actors[1];auto& arrow=actors[2];
+                    agent.x=arrow.x=floor.x;agent.y=arrow.y=floor.y;agent.z=arrow.z=floor.z;
+                    agent.y+=15;arrow.angle=heading*1.5707963f;arrow.az=1;
+                    engine::Mission test(*trial,actors,&scene);
+                    test.run();
+                    for(int tick=0;tick<400;++tick){
+                        test.tick();
+                        auto visual=test.displayed(1);
+                        if(visual.playback.motion!=medium || !visual.visible) continue;
+                        float height=visual.z;
+                        for(int j=0;j<25;++j) test.tick();
+                        CHECK(test.displayed(1).z<height);
+                        for(int j=0;j<25;++j) test.tick();
+                        CHECK(!test.displayed(1).visible && test.state()==Phase::Blocked);
+                        submerged=true;
+                        std::printf("immersion %s %.1f %.1f %.1f %d\n",environment,floor.x,floor.y,floor.z,heading);
+                        break;
+                    }
+                }
+            }
+            CHECK(submerged);
+        }
         scene.load("E1020");
         scene.load("OG0019A");
         scene.load("T0011");
@@ -151,9 +268,12 @@ int main(int argc,char** argv){
             scene.load(kind);
             CHECK(scene.model(kind)->fallTicks==32);
             auto actor=*scene.model(kind);
+            for(auto clip:{Motion::Impact,Motion::Water,Motion::Magma,Motion::Fall})
+                CHECK(actor.voices.count(clip) && hal::member(disk->read("Audio.pac"),actor.voices.at(clip).c_str()));
             using engine::Motion;
             for(auto clip:{Motion::Idle,Motion::Run,Motion::Press,Motion::Fidget,Motion::Victory,
-                           Motion::LoseBalance,Motion::Fall,Motion::Jump,Motion::Zap,Motion::Land}){
+                           Motion::LoseBalance,Motion::Fall,Motion::Jump,Motion::Zap,Motion::Land,Motion::Impact,Motion::Water,
+                           Motion::Magma,Motion::ClimbUp,Motion::ClimbDown,Motion::Gadget,Motion::Launch}){
                 auto sample=[&](unsigned tick){
                     actor.animate(actor,{clip,tick});
                     std::vector<float> position;
@@ -196,7 +316,7 @@ int main(int argc,char** argv){
             return false;
         };
         CHECK(plan.displayed(runner).playback.motion==engine::Motion::Idle);
-        unsigned fallingFrames=0;
+        unsigned fallingFrames=0,foliageFrames=0;
         CHECK(!supportedAt(-220,-410));
         CHECK(!plan.canPlace(plan.inventory().front(),-220,-410,108));
         plan.run();
@@ -205,14 +325,15 @@ int main(int argc,char** argv){
             CHECK(supportedAt(list[runner].x,list[runner].y));
             auto visual=plan.displayed(runner);
             if(plan.fallen()==runner && visual.visible){
-                CHECK(visual.playback.motion==(fallingFrames<24?engine::Motion::LoseBalance:engine::Motion::Fall));
+                if(visual.playback.motion==engine::Motion::Foliage) ++foliageFrames;
+                else CHECK(visual.playback.motion==(fallingFrames<24?engine::Motion::LoseBalance:engine::Motion::Fall));
                 CHECK(visual.x>=-225 && visual.z<=110);
                 ++fallingFrames;
             }
             CHECK(!plan.open() && !puzzle->solved && !plan.consume(Cue::Victory));
         }
         CHECK(plan.state()==Phase::Blocked && plan.consume(Cue::Fail));
-        CHECK(fallingFrames==engine::Mission::dropTicks && !plan.displayed(runner).visible);
+        CHECK(foliageFrames==48 && fallingFrames>foliageFrames && !plan.displayed(runner).visible);
         CHECK(list[runner].x>=-180 && list[runner].x<-170 && list[runner].y==-410);
         plan.reset();
         CHECK(plan.displayed(runner).visible && plan.fallen()==list.size());

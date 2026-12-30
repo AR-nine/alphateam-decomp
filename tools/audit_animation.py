@@ -23,7 +23,9 @@ def main(root):
     audio = {name.upper() for name, _, _ in members(root/'Audio.pac')}
     actors = {f'T00{i}.FIN' for i in range(11, 17)}
     required = {'at_rest', 'running', 'falling', 'falling_flailing', 'zap',
-                'hop_a', 'landing_good', 'lever_pulla', 'victory', 'fidget_a'}
+                'hop_a', 'landing_good', 'lever_pulla', 'victory', 'fidget_a',
+                'landing_bad', 'water', 'magma', 'foliage', 'goo', 'turbo',
+                'ladder_up', 'ladder_down', 'u0027_launch', 'u0027_at_rest'}
     out = csv.writer(sys.stdout, lineterminator='\n')
     out.writerow(['model', 'label', 'ticks'])
     files = labels = 0

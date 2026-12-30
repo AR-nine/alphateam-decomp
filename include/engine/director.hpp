@@ -19,13 +19,14 @@ struct Director {
         ++elapsed;
         active=staged=false;
         if(!automatic){
-            delay=phase==Phase::Blocked && (mission.fallen()<list.size() || mission.shocked()<list.size())?65:1;
+            delay=phase==Phase::Blocked?mission.failureDelay():1;
             return;
         }
         if(orbit.agents.empty()){delay=1;return;}
         agentId=orbit.agents[orbit.agent];
         if(phase==Phase::Blocked && mission.fallen()<list.size()) agentId=mission.fallen();
         else if(phase==Phase::Blocked && mission.shocked()<list.size()) agentId=mission.shocked();
+        else if(phase==Phase::Blocked && mission.collided()<list.size()) agentId=mission.collided();
         auto& agent=list[agentId];
         Vec target{agent.x,agent.y,agent.z+32};
         auto& bank=orbit.cameras;
@@ -58,10 +59,18 @@ struct Director {
             return;
         }
         if(phase==Phase::Blocked){
-            delay=65;
+            delay=mission.failureDelay();
             if(mission.fallen()<list.size()){
                 auto falling=mission.displayed(agentId);
-                target={falling.x,falling.y,std::max(agent.z+6,falling.z+32)};
+                // Look along the gap so the near lip cannot hide the splash.
+                auto [dx,dy]=mission.fallDirection();
+                Vec lip{agent.x+42*dx,agent.y+42*dy,agent.z+30};
+                Vec eye=orbit.safe(lip,lip+Vec{-130*dy,130*dx,178});
+                target={falling.x,falling.y,std::max(agent.z-125,falling.z+32)};
+                if((eye-lip).length()>bank.nearZ+60 && dx*dx+dy*dy>.5f){
+                    set(eye,target-eye,49);
+                    return;
+                }
             }
             if(!choose("ABORT_CAM",target,true)) choose("TEEVEE_CAM",target,false);
             return;

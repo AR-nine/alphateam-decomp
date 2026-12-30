@@ -166,12 +166,21 @@ struct Graph {
     }
     std::map<size_t,Track> tracks;
     std::map<Motion,std::pair<float,float>> clips;
+    std::map<Motion,std::string> voices;
     float time=-1;
     void readAnimation(){
         std::string_view data(reinterpret_cast<const char*>(r.data.data),r.data.size);
         for(auto [motion,name]:{std::pair{Motion::LoseBalance,"falling"},std::pair{Motion::Fall,"falling_flailing"},
                                 std::pair{Motion::Jump,"hop_a"},std::pair{Motion::Zap,"zap"},
-                                std::pair{Motion::Land,"landing_good"},std::pair{Motion::Run,"running"},std::pair{Motion::Press,"lever_pulla"},
+                                std::pair{Motion::Land,"landing_good"},std::pair{Motion::Impact,"landing_bad"},
+                                std::pair{Motion::ClimbUp,"ladder_up"},std::pair{Motion::ClimbDown,"ladder_down"},
+                                std::pair{Motion::Water,"water"},std::pair{Motion::Magma,"magma"},
+                                std::pair{Motion::Foliage,"foliage"},std::pair{Motion::Goo,"goo"},
+                                std::pair{Motion::Launch,"u0027_launch"},std::pair{Motion::Turbo,"turbo"},
+                                std::pair{Motion::Ride,"u0027_at_rest"},
+                                std::pair{Motion::Gadget,"u0004_jumping"},std::pair{Motion::Gadget,"u0186_activated"},
+                                std::pair{Motion::Gadget,"u0057_activated"},std::pair{Motion::Gadget,"u0201_activated"},
+                                std::pair{Motion::Gadget,"u0022_fuse_lit"},std::pair{Motion::Gadget,"u0165_ropecut"},std::pair{Motion::Run,"running"},std::pair{Motion::Press,"lever_pulla"},
                                 std::pair{Motion::Idle,"at_rest"},std::pair{Motion::Fidget,"fidget_a"},
                                 std::pair{Motion::Fidget,"fidget"},std::pair{Motion::Victory,"victory"},std::pair{Motion::Opening,"opening"}}){
             if(clips.count(motion)) continue;
@@ -180,6 +189,12 @@ struct Graph {
             while(at!=data.npos && (at<4 || r.u(at-4)!=len)) at=data.find(name,at+1);
             if(at==data.npos || at+len+8>data.size()) continue;
             clips[motion]={4800*r.f(at+len),4800*r.f(at+len+4)};
+            size_t sound=at+len+8;
+            if(sound+5<=data.size() && data[sound]==1){
+                unsigned size=r.u(sound+1);
+                if(size && size<64 && sound+5+size<=data.size())
+                    voices[motion]=std::string(data.substr(sound+5,size))+".DDS";
+            }
         }
         // Mechanical FIN nodes can have standalone position keys with a
         // nonzero first timestamp. Match their initial local translation.
@@ -319,11 +334,14 @@ struct Graph {
         Matrix m=pose();
         Surface s;
         bool monitor=false;
+        Motion hazard=Motion::Rest;
         size_t a=0;
         for(auto it=chain.rbegin();it!=chain.rend();++it){
             auto j=(*it)->start;
             auto label=r.str(j+8,r.u(j+4));
             monitor|=label=="nonsolid_screen";
+            if(label=="nonsolid_water") hazard=Motion::Water;
+            if(label=="nonsolid_foliage") hazard=Motion::Foliage;
             if(label=="stars" || label.rfind("LOD_",0)==0) return;
             auto origin=j+13+r.u(j+4);
             m=multiply(m,local(origin));
@@ -360,6 +378,9 @@ struct Graph {
         if(!lightUV) s.light.clear();
         if(monitor && s.base.empty()) s.base="@screen";
         auto& batch=model.batches[{s.base,s.light}];
+        if(s.base=="LAVALAKE.TGA") hazard=Motion::Magma;
+        if(s.base.rfind("GGOO",0)==0) hazard=Motion::Goo;
+        if(hazard!=Motion::Rest) batch.hazard=hazard;
         if(monitor) batch.action=1;
         if(s.base=="COMPUTER_PANEL_1.TGA") batch.action=0;
         if(s.base=="COMPUTER_PANEL_2.TGA") batch.action=2;
@@ -403,6 +424,7 @@ Model parseModel(Bytes b){
             float ticks=(it->second.second-it->second.first)/80;
             return ticks>0 && ticks<1800?unsigned(std::round(ticks)):0u;
         };
+        model.voices=graph->voices;
         model.fallTicks=duration(Motion::Fall);
         model.openingTicks=duration(Motion::Opening);
         model.victoryTicks=duration(Motion::Victory);

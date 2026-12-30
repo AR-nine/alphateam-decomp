@@ -14,7 +14,8 @@
 #include <thread>
 
 int main(int argc,char** argv) try {
-    const bool fallTest=argc>1 && std::strcmp(argv[1],"--fall-test")==0;
+    const bool impactTest=argc>1 && std::strcmp(argv[1],"--impact-test")==0;
+    const bool fallTest=impactTest || (argc>1 && std::strcmp(argv[1],"--fall-test")==0);
     const bool shots=argc>1 && std::strcmp(argv[1],"--shots")==0;
     const bool smoke=fallTest || shots || (argc>1 && std::strcmp(argv[1],"--smoke")==0);
     bool showcase=argc>1 && std::strcmp(argv[1],"--showcase")==0;
@@ -651,12 +652,20 @@ int main(int argc,char** argv) try {
             {
                 const auto before=mission->state();
                 mission->tick();
-                if(host && mission->fallen()<objects.size()){
-                    auto actor=mission->displayed(mission->fallen());
-                    if(actor.playback.motion==engine::Motion::Fall && !actor.playback.tick){
-                        auto voice=resources.get("Audio.pac",(actor.kind+"_WHOA.DDS").c_str());
-                        if(voice) host->play(voice);
-                    }
+                if(host) for(unsigned id=0;id<objects.size();++id){
+                    if(objects[id].kind.rfind("T001",0)!=0) continue;
+                    auto actor=mission->displayed(id);
+                    auto motion=actor.playback.motion;
+                    using engine::Motion;
+                    if(actor.playback.tick || (motion!=Motion::Impact && motion!=Motion::Fall &&
+                       motion!=Motion::Water && motion!=Motion::Magma && motion!=Motion::Foliage &&
+                       motion!=Motion::Goo && motion!=Motion::Zap)) continue;
+                    auto model=scene.model(actor.kind);
+                    if(!model) continue;
+                    auto it=model->voices.find(motion);
+                    if(it==model->voices.end()) continue;
+                    auto voice=resources.get("Audio.pac",it->second.c_str());
+                    if(voice) host->play(voice);
                 }
                 if(host) director.update(orbit,*mission,objects,scene,tour,frameInput);
                 if(!savePath.empty() && before==engine::Phase::Running &&
@@ -728,9 +737,18 @@ int main(int argc,char** argv) try {
                     return 0;
                 }
                 if(tour && !visited && world.ticks==2) host->capture("planning.bmp");
-                if(fallTest && mission->state()==engine::Phase::Blocked){
+                if(impactTest && mission->state()==engine::Phase::Blocked){
+                    auto id=mission->collided();
+                    if(id>=objects.size() || mission->open() || mission->displayed(id).playback.motion!=engine::Motion::Impact) return 4;
+                    if(director.elapsed==4) host->capture("impact.bmp");
+                    if(director.ready()){
+                        std::printf("impact at %.1f %.1f before failure\n",objects[id].x,objects[id].y);
+                        return 0;
+                    }
+                }else if(fallTest && mission->state()==engine::Phase::Blocked){
                     if(mission->fallen()>=objects.size() || mission->open()) return 4;
                     if(director.elapsed==9) host->capture("balance.bmp");
+                    if(director.elapsed==50) host->capture("immersion.bmp");
                     if(director.elapsed==30) host->capture("fall.bmp");
                     if(director.ready()){
                         panel.show(Screen::Failure);
