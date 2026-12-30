@@ -5,7 +5,9 @@ int Panel::pick(const hal::Input& in,int count){
     if(count<=0) return -1;
     selected=(selected+count+in.vertical+in.cycle)%count;
     if(in.click){
-        float x=(in.x+1)*576,y=(1-in.y)*360-365;
+        float x=(in.x+1)*576,y=(1-in.y)*360;
+        if(screen==Screen::Brief) return x>=307 && x<847 && y>=499 && y<544?selected=int((x-307)/180):-1;
+        y-=365;
         if(x>=66 && x<416 && y>=0 && y<66*count && int(y)%66<54)
             return selected=int(y)/66;
     }
@@ -38,6 +40,17 @@ void Menu::filter(int group,int current){
     episode=group;
     cursor=offset=0;
     matches.clear();
+    if(layout && !layout->cards.empty()){
+        for(auto& key:layout->cards){
+            auto it=std::find(levels.begin(),levels.end(),key=="M0001"?"M0010.PUZ":key=="M4069"?"CREDITS.PUZ":key+".PUZ");
+            int index=it==levels.end()?-1:int(it-levels.begin());
+            if(index==current) cursor=int(matches.size());
+            matches.push_back(index);
+        }
+        if(matches[cursor]<0) ++cursor;
+        offset=cursor/6*6;
+        return;
+    }
     for(int i=0;i<int(levels.size());++i){
         auto& n=levels[i];
         if(group==5){
@@ -49,6 +62,7 @@ void Menu::filter(int group,int current){
     offset=std::max(0,cursor-rows+1);
 }
 Menu::Action Menu::input(const hal::Input& in,int current){
+    if(in.menu && story){story=0;return Action::None;}
     if(in.menu){
         open=!open;
         if(open) filter(0,current);
@@ -56,6 +70,46 @@ Menu::Action Menu::input(const hal::Input& in,int current){
     }
     if(!open) return Action::None;
     if(in.reset) return Action::Restart;
+    if(layout && !layout->cards.empty()){
+        int n=int(matches.size());
+        if(story){
+            std::string group=std::string("BriefingPage")+(story<10?"0":"")+std::to_string(story)+"/";
+            auto pressed=[&](const char* key){return in.click && layout->box(group+key).has((1+in.x)*576,(1-in.y)*360);};
+            if(pressed("BriefingQuit")) story=0;
+            else if(pressed("BriefingBack") || in.horizontal<0) story=std::max(1,story-1);
+            else if(pressed("BriefingNext") || in.horizontal>0 || in.activate) story=(story+1)%15;
+            return Action::None;
+        }
+        int jump=in.page-in.zoom+int(in.pad.hit(hal::RB))-in.pad.hit(hal::LB);
+        int delta=jump?6*jump:in.horizontal+3*in.vertical+in.cycle;
+        int target=cursor;
+        if(delta) target=((cursor+delta)%n+n)%n;
+        if(in.slot>=1 && in.slot<=5){
+            for(int j=0;j<n;++j) if(layout->cards[j][1]==(in.slot==5?'0':'0'+in.slot) && matches[j]>=0){target=j;break;}
+        }
+        float x=(1+in.x)*576,y=(1-in.y)*360;
+        if(in.click){
+            if(layout->box("SM_Menu1/SM_Back").has(x,y)){open=false;return Action::Resume;}
+            for(int p=0;p<10;++p){
+                auto key="SM_Menu1/SM_C"+std::to_string(p+1)+(p?"":"_Checked");
+                if(layout->box(key).has(x,y)) target=6*p;
+            }
+        }
+        if(!in.usingPad && !delta && !in.slot && (in.click || in.x!=mouseX || in.y!=mouseY)){
+            mouseX=in.x;mouseY=in.y;
+            for(int j=offset;j<std::min(offset+6,n);++j) if(layout->card(j).has(x,y) && matches[j]>=0){
+                cursor=j;
+                if(in.click && layout->cards[j]=="M0001"){story=1;return Action::None;}
+                if(in.click) return Action::Choose;
+                target=j;
+            }
+        }
+        for(int attempt=0;attempt<n && matches[target]<0;++attempt)
+            target=(target+(delta<0?-1:1)+n)%n;
+        cursor=target;offset=cursor/6*6;
+        if(in.activate && layout->cards[cursor]=="M0001"){story=1;return Action::None;}
+        return in.activate && matches[cursor]>=0?Action::Choose:Action::None;
+    }
     if(in.slot>=1 && in.slot<=5) filter(in.slot,current);
     if(in.all) filter(0,current);
     if(in.horizontal) filter((episode+in.horizontal+6)%6,current);

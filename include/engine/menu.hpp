@@ -1,6 +1,7 @@
 #pragma once
 #include "hal/hal.hpp"
 #include "profile.hpp"
+#include "layout.hpp"
 #include <string>
 #include <vector>
 namespace engine {
@@ -18,6 +19,9 @@ struct Menu {
     const std::vector<std::string>& levels;
     std::vector<int> matches;
     int cursor=0,episode=0,offset=0;
+    int story=0;
+    float mouseX=0,mouseY=0;
+    const Layout* layout=nullptr;
     bool open=false;
     explicit Menu(const std::vector<std::string>& names):levels(names){}
     int first() const {return offset;}

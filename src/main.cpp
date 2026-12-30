@@ -248,6 +248,7 @@ int main(int argc,char** argv) try {
         engine::Remap remap;
         engine::Orbit orbit(world,objects);
         engine::Menu menu(levels);
+        if(hud) menu.layout=&hud->layout;
         std::string lastTitle,lastMusic;
         engine::Effects fx(resources.get("Etc.pac",levelName));
         auto menuStart=Clock::now();
@@ -385,6 +386,7 @@ int main(int argc,char** argv) try {
                     if(input.usingPad && input.menu && state!=Screen::Settings && state!=Screen::Headquarters){
                         selectLevel("MM.PUZ",Screen::Headquarters);break;
                     }
+                    int previousSelection=panel.selected;
                     int pick=-1;
                     if(state==Screen::Headquarters){
                         if(input.horizontal || input.zoom)
@@ -393,13 +395,15 @@ int main(int argc,char** argv) try {
                         if(!input.usingPad && (input.click || input.x!=hud->cursorX || input.y!=hud->cursorY)){
                             hud->cursorX=input.x;hud->cursorY=input.y;
                             float x=(1+input.x)*576,y=(1-input.y)*360;
-                            int target=y>=630 && y<706 && x>=96 && x<1056?int((x-96)/240):
-                                hq.pick(scene,objects,worldX,worldY);
+                            int target=hud->layout.home(x,y);
+                            if(target<0) target=hq.pick(scene,objects,worldX,worldY);
                             if(target>=0) panel.selected=target;
                             if(input.click) pick=target;
                         }
                         if(input.activate) pick=panel.selected;
                     }else pick=panel.pick(input,int(panel.buttons(muted,enhanced,profile.russian,profile.volume).size()));
+                    if(pick>=0) hud->cue(*host,"MenuChoiceDownSound");
+                    else if(previousSelection!=panel.selected) hud->cue(*host,"ButtonOverSound");
                     if(state==Screen::Headquarters){
                         if(pick==0){selectLevel("M0010.PUZ",Screen::Brief);break;}
                         if(pick==1) input.menu=true;
@@ -445,7 +449,16 @@ int main(int argc,char** argv) try {
                 }
                 if(!automatic && (input.menu || menu.open)){
                     if(!menu.open) pauseStart=Clock::now();
+                    auto previousCursor=menu.cursor;int previousStory=menu.story;
                     auto action=menu.input(input,current);
+                    if(menu.story && previousStory!=menu.story){
+                        auto voice=std::string("BRIEFING")+(menu.story<10?"0":"")+std::to_string(menu.story)+"_EN.DDS";
+                        auto sound=resources.get("Locale_en.pac",voice.c_str());
+                        if(sound) host->play(sound);
+                    }
+                    if(input.menu) hud->cue(*host,menu.open?"MenuAppearSound":"MenuDisappearSound");
+                    else if(input.click || input.activate) hud->cue(*host,"MenuChoiceDownSound");
+                    else if(menu.cursor!=previousCursor) hud->cue(*host,"ButtonOverSound");
                     if(action==engine::Menu::Action::Quit) return 0;
                     if(action==engine::Menu::Action::Restart || action==engine::Menu::Action::Choose){
                         fadeOut();

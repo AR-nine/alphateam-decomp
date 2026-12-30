@@ -23,7 +23,10 @@ class Hud {
     std::vector<Vertex> panels,letters;
     void text(float,float,float,unsigned,const std::string&);
 public:
+    Layout layout;
     Catalog catalog;
+    void centered(Rect,float,unsigned,const std::string&);
+    void cue(hal::IAudio&,const std::string&);
     bool debug=false;
     int hot=-1;
     float cursorX=0,cursorY=0;

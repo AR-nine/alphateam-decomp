@@ -44,15 +44,15 @@ std::string label(const std::string& kind,bool ru){
     return it==names.end()?kind:it->second;
 }
 }
-Hud::Hud(Resources assets,hal::IRenderer& r):renderer(r),font(assets.get("Etc.pac","ARIAL.DDF")),assets(assets),catalog(assets){
+Hud::Hud(Resources assets,hal::IRenderer& r):renderer(r),font(assets.get("Etc.pac","EUROSTILE BOLD.DDF")),assets(assets),layout(assets.get("Etc.pac","UILAYOUT.TXT")),catalog(assets){
     if(font.size<86+94*18 || !hal::equal({font.data,4},"FNT2") || half(font.data+72)!=33)
-        throw std::runtime_error("Missing Arial FNT2 metrics");
-    auto image=hal::decodeTga(assets.get("Etc.pac","ARIAL_0.TGA"),-1);
+        throw std::runtime_error("Missing Eurostile FNT2 metrics");
+    auto image=hal::decodeTga(assets.get("Etc.pac","EUROSTILE BOLD_0.TGA"),-1);
     if(image.width!=256 || image.height!=256) throw std::runtime_error("Unexpected glyph atlas");
     atlas=r.texture(image);
     auto gui=assets.get("Etc.pac","GUI.TGA");
     if(gui) art["GUI.TGA"]=r.texture(hal::decodeTga(gui));
-    auto page=assets.get("Etc.pac","ARIAL_1.TGA");
+    auto page=assets.get("Etc.pac","EUROSTILE BOLD_1.TGA");
     second=page?r.texture(hal::decodeTga(page,-1)):atlas;
 
 }
@@ -295,80 +295,71 @@ void Hud::wires(const Mission& m,const Toolbox& box,const std::vector<Instance>&
     route(box.route.data(),unsigned(box.route.size()),white);
     if(!panels.empty()) renderer.overlay(0,panels);
 }
-void Hud::menu(const Menu& m,bool muted){
+void Hud::centered(Rect r,float size,unsigned color,const std::string& label){
+    float width=0;
+    for(unsigned char c:label) width+=c<33?13.5f:half(font.data+86+18*(c-33)+12);
+    float scale=std::min(size/30.f,(r.w-6)/std::max(1.f,width));
+    if(scale>0) text(r.x+(r.w-width*scale)/2,r.y+r.h/2+scale*10,scale*30,color,label);
+}
+void Hud::cue(hal::IAudio& audio,const std::string& key){
+    auto it=layout.sounds.find(key);
+    if(it!=layout.sounds.end()){
+        auto name=it->second;
+        for(char& c:name) if(c>='a' && c<='z') c-=32;
+        auto sound=assets.get("Audio.pac",name.c_str());
+        if(sound) audio.play(sound);
+    }
+}
+void Hud::menu(const Menu& m,bool){
     panels.clear();letters.clear();
-    quad(panels,0,0,1152,720,0x020b14,0,0,0,0,.68f);
-    plate(222,64,708,594);
-    tile(222,69,18,589,4,74,18,178);
-    tile(925,69,9,589,82,74,15,178);
-    if(!m.matches.empty()) quad(panels,930,154,214,350,0x142e44);
-    quad(panels,222,64,708,5,gold);
     bool ru=profile && profile->russian;
-    text(246,112,24,white,ru?cp1251(u8"ВЫБОР МИССИИ"):"MISSION SELECT");
-    if(!pad) text(748,110,13,muted?0xa8c2d6:cyan,ru?cp1251(muted?u8"M   МУЗЫКА ВЫКЛ":u8"M   МУЗЫКА ВКЛ"):(muted?"M   MUSIC OFF":"M   MUSIC ON"));
-    if(pad) text(246,140,13,gold,ru?cp1251("LB / RB   ВКЛАДКИ      A   ВЫБРАТЬ      B   НАЗАД"):"LB / RB   TABS      A   SELECT      B   BACK");
-    else text(246,140,12,0xa8c2d6,ru?cp1251(u8"СТРЕЛКИ   ВЫБОР      ENTER   ЗАГРУЗИТЬ      ESC   НАЗАД"):"ARROWS   NAVIGATE      ENTER   LOAD      ESC   RESUME");
-    for(int i=0;i<6;++i){
-        bool active=m.episode==i;
-        float x=246+110*i;
-        plate(x,151,106,49,active);
-        std::string title=i==0?(ru?cp1251("ВСЕ МИССИИ"):"ALL MISSIONS"):
-            i==5?(ru?cp1251("ОБУЧЕНИЕ"):"TRAINING"):catalog.episode(i,ru);
-        paragraph(x+6,152,98,26,11,active?gold:white,title);
-        int won=0,total=0;
-        for(auto& name:m.levels) if(Profile::campaign(name) && (!i || name[1]=='0'+i)){
-            ++total;
-            if(profile && profile->stars.count(name)) ++won;
+    if(m.story){
+        auto num=std::string(m.story<10?"0":"")+std::to_string(m.story);
+        auto group="BriefingPage"+num;
+        auto r=layout.box(group+"/BriefingPanel");
+        quad(panels,r.x,r.y,r.w,r.h,0x003643,0,0,0,0,.85f);chrome();
+        auto block=layout.box(group+"/BriefingTitle"+num);
+        paragraph(block.x,block.y,block.w,block.h,21,0x62caff,catalog.get("BriefingTitle"+num,ru,catalog.get("BriefingTitle"+num,true)));
+        for(auto& id:layout.groups[group]){
+            auto a=layout.box(group+"/"+id);
+            if(id=="BriefingQuit") picture("CLOSE.TGA",a.x,a.y,a.w,a.h);
+            else if(id=="BriefingBack") picture("NEXT.TGA",a.x,a.y,a.w,a.h);
+            else if(id=="BriefingNext") picture("NEXT.TGA",a.x+a.w,a.y+a.h,-a.w,-a.h);
+            else if(layout.images.count(id)) picture(layout.images[id],a.x,a.y,a.w,a.h);
         }
-        text(x+8,191,13,active?cyan:gold,i==5?"1 - 4":("* "+std::to_string(won)+" / "+std::to_string(total)));
+        flush();return;
     }
-    int n=int(m.matches.size());
-    for(int i=m.first();i<std::min(m.first()+Menu::rows,n);++i){
-        float y=209+40*(i-m.first());
-        auto& name=m.levels[m.matches[i]];
-        bool active=i==m.cursor;
-        plate(246,y,660,38,active);
-        if(active) quad(panels,246,y,4,38,cyan);
-        text(262,y+26,14,0xa8c2d6,std::to_string(i+1));
-        text(325,y+26,15,active?cyan:white,catalog.mission(name,ru));
-        if(profile && profile->stars.count(name)) text(584,y+25,13,gold,ru?cp1251(u8"*  ПРОЙДЕНО"):"*  COMPLETE");
-        if(name.find("_SOLVED")!=name.npos) text(778,y+25,11,gold,ru?cp1251(u8"РЕШЕНИЕ"):"PRESET");
-        else if(active) text(787,y+25,12,cyan,ru?cp1251(u8"ВЫБРАТЬ"):"LOAD");
-    }
-    if(n){
-        quad(panels,910,209,12,320,0x254557);
-        float thumb=320.f*std::min(8,n)/n;
-        quad(panels,910,209+320.f*m.first()/n,12,thumb,cyan);
-        auto key=m.levels[m.choice()].substr(0,5);
-        text(946,185,13,cyan,ru?cp1251(u8"ОБЗОР МИССИИ"):"MISSION PREVIEW");
-        paragraph(946,392,180,34,14,white,catalog.episode(key[1]-48,ru));
-        auto name=catalog.mission(m.levels[m.choice()],ru);
-        paragraph(946,425,182,67,14,gold,name);
-    }
-    if(!n) text(262,248,16,0xa8c2d6,"EMPTY EPISODE");
-    text(248,562,14,cyan,ru?cp1251(u8"<  НАЗАД"):"<  PREV");
-    text(484,562,14,white,std::to_string(n?m.first()+1:0)+" - "+std::to_string(std::min(n,m.first()+8))+" / "+std::to_string(n));
-    text(818,562,14,cyan,ru?cp1251(u8"ДАЛЕЕ  >"):"NEXT  >");
-    for(int i=0;i<3;++i){
-        float x=246+i*220;
-        plate(x,588,216,46,!i);
-        if(pad) text(x+23,618,14,i?white:gold,ru?cp1251(i==0?"B  НАЗАД":i==1?"X  ЗАНОВО":"Y  ШТАБ"):(i==0?"B  RESUME":i==1?"X  RESTART":"QUIT"));
-        else text(x+23,618,14,i?white:gold,ru?cp1251(i==0?u8"ESC   НАЗАД":i==1?u8"R   ЗАНОВО":u8"ВЫХОД"):(i==0?"ESC   RESUME":i==1?"R   RESTART":"QUIT"));
+    auto bg=layout.box("SM_Menu1/SM_Panel");
+    quad(panels,bg.x,bg.y,bg.w,bg.h,0x003643,0,0,0,0,.7f);
+    centered(layout.box("SM_Menu1/SM_Title"),30,0x54c5ff,catalog.get("SM_Title",ru,"Single Missions"));
+    for(int j=m.first();j<std::min(m.first()+6,int(m.matches.size()));++j){
+        if(m.matches[j]<0) continue;
+        auto r=layout.card(j);
+        if(j==m.cursor) quad(panels,r.x-3,r.y-3,r.w+6,r.h+6,0xffffb2);
     }
     chrome();
-    if(n) picture(m.levels[m.choice()].substr(0,5)+".TGA",946,204,182,182);
-    if(n){
-        auto puz=assets.get("Etc.pac",m.levels[m.choice()].c_str());
-        if(puz){
-            std::string_view data(reinterpret_cast<const char*>(puz.data),puz.size);
-            int portrait=0;
-            for(int j=1;j<=6;++j){
-                auto agent="T001"+std::to_string(j);
-                if(data.find(agent+";")==data.npos) continue;
-                picture(agent+".TGA",946+61*(portrait%3),516+61*(portrait/3),57,57);
-                ++portrait;
-            }
-        }
+    for(int j=m.first();j<std::min(m.first()+6,int(m.matches.size()));++j){
+        if(m.matches[j]<0) continue;
+        auto r=layout.card(j);
+        auto& name=m.levels[m.matches[j]];
+        bool story=layout.cards[j]=="M0001";
+        picture(story?"BRIEF.TGA":Catalog::id(name)+".TGA",r.x,r.y,r.w,r.h);
+        if(profile && profile->stars.count(name)) picture("CHECKON.TGA",r.x+3,r.y+3,32,32);
+        r.y+=r.h-29;r.h=29;
+        panels.clear();quad(panels,r.x,r.y,r.w,r.h,0x001d31,0,0,0,0,.87f);chrome();
+        centered(r,17,j==m.cursor?0xffffb2:0x00ffff,catalog.mission(story?"M0001":name,ru));
+    }
+    for(int i=0;i<10;++i){
+        auto r=layout.box("SM_Menu1/SM_C"+std::to_string(i+1)+(i?"":"_Checked"));
+        picture(i==m.first()/6?"CHECKON.TGA":"PAGE.TGA",r.x,r.y,r.w,r.h);
+    }
+    auto back=layout.box("SM_Menu1/SM_Back");
+    picture("CLOSE.TGA",back.x,back.y,back.w,back.h);
+    if(m.choice()>=0){
+        auto& name=m.levels[m.choice()];
+        bool extra=layout.cards[m.cursor]=="M0001" || name=="CREDITS.PUZ";
+        centered({170,532,812,45},24,0xffffb2,extra?catalog.mission(layout.cards[m.cursor]=="M0001"?"M0001":name,ru):
+            catalog.episode(name[1]-48,ru)+"   /   "+catalog.mission(name,ru));
     }
     flush();
 }
@@ -500,24 +491,42 @@ void Hud::panel(const Panel& panel,const std::string& level,bool silent,bool eff
     panels.clear();letters.clear();
     auto state=panel.screen;
     bool home=state==Screen::Headquarters || state==Screen::Settings;
-    auto key=level.substr(0,5);
+    auto key=Catalog::id(level);
     unsigned accent=state==Screen::Failure?red:gold;
     if(state==Screen::Headquarters){
         bool russian=profile && profile->russian;
         auto captions=panel.buttons(silent,effects,russian);
-        const char* icons[]={"NEWADVENTURE.TGA","BRIEF.TGA","ICAM.TGA","CLOSE.TGA"};
+        auto bg=layout.box("MenuHQGroup/MenuPanel");
+        quad(panels,bg.x,bg.y,bg.w,bg.h,0x003643,0,0,0,0,.70f);
+        chrome();
         picture("ALPHA TEAM.TGA",16,8,180,180);
         picture("LEGO LOGO.TGA",202,30,64,64);
         if(profile) text(939,39,18,gold,(russian?cp1251("ЗВЁЗДЫ  "):"STARS  ")+std::to_string(profile->stars.size())+" / 51");
-        for(int i=0;i<4;++i){
-            float x=96+i*240;
-            bool on=panel.selected==i;
-            picture(icons[i],x+95,622,50,50);
-            if(on) picture("CURSOR_ARROWYELLOW.TGA",x+55,638,32,32);
-            float left=x+120-captions[i].size()*5.9f;
-            text(left+2,698,18,0x000000,captions[i]);
-            text(left,696,18,on?gold:white,captions[i]);
+        for(int j=0;j<4;++j){
+            auto key=Layout::hq(j);
+            bool on=j==panel.selected;
+            centered(layout.box(std::string("MenuHQGroup/")+key),on?39:36,on?0xffffb2:0x00ffff,catalog.get(key,russian,captions[j]));
         }
+        flush();return;
+    }
+    if(state==Screen::Brief){
+        bool ru=profile && profile->russian;
+        auto bg=layout.box("BriefingPage01/BriefingPanel");
+        quad(panels,bg.x,bg.y,bg.w,bg.h,0x003643,0,0,0,0,.85f);
+        chrome();
+        centered({305,52,542,37},25,0x50c4ff,catalog.episode(key[1]-48,ru));
+        centered({305,90,542,46},34,0x00ffff,catalog.mission(level,ru));
+        picture(key+".TGA",321,151,188,188);
+        int count=0;
+        for(auto& obj:items) if(obj.kind.find("T001")==0 && count<6){
+            float x=525+110*(count%3),y=148+102*(count/3);
+            picture(obj.kind+".TGA",x+14,y,77,77);
+            centered({x,y+77,105,22},16,0xffffb2,catalog.unit(obj.kind,ru));++count;
+        }
+        auto story=localized(key,"adventure load");
+        paragraph(320,353,510,134,20,white,story+" "+localized(key,"goal"));
+        auto labels=panel.buttons(silent,effects,ru);
+        for(int j=0;j<3;++j) centered({307.f+180*j,499,174,45},22,j==panel.selected?0xffffb2:0x00ffff,labels[j]);
         flush();return;
     }
     quad(panels,0,0,1152,720,0x020916,0,0,0,0,home?.14f:.74f);
