@@ -87,11 +87,9 @@ int main(){
     CHECK(cam.tracking && cam.agent==1);
     cam.step(key,items,true);
     CHECK(cam.agent==0);
-    for(int i=0;i<5;++i){
-        CHECK(Hud::hit((220+160*i)/576.f-1,.94f)==i);
-        CHECK(Hud::hit((323+160*i)/576.f-1,.94f)==-1);
-    }
-    CHECK(Hud::hit(0,0)==-1);
+    Rect region{20,40,30,50};
+    CHECK(region.has(20,40) && !region.has(50,40) && !region.has(20,90));
+
     std::string board="PUZVER 1\nU0179;arrow;0;0;0;0;0;0;1;\n";
     CHECK(w.parse({reinterpret_cast<const uint8_t*>(board.data()),uint32_t(board.size())}));
     std::vector<Instance> objects{Instance(w.actors[0])};

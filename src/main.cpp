@@ -203,7 +203,7 @@ int main(int argc,char** argv) try {
         engine::Toolbox toolbox(*mission,objects,scene);
         std::unique_ptr<engine::Hud> hud;
         if(host) hud=std::make_unique<engine::Hud>(resources,*host);
-        if(hud) hud->profile=&profile;
+        if(hud){hud->profile=&profile;hud->scene=&scene;}
         int page=0;
         std::array<hal::Bytes,unsigned(engine::Cue::Count)> samples{};
         std::array<std::string,unsigned(engine::Cue::Count)> sampleNames{};
@@ -213,6 +213,11 @@ int main(int argc,char** argv) try {
                 auto cue=engine::Cue(i);
                 auto& name=sampleNames[i];
                 name=engine::soundName(cue);
+                if(hud && (cue==engine::Cue::Rotate || cue==engine::Cue::Place)){
+                    auto& sounds=hud->layout.sounds;
+                    auto it=sounds.find(cue==engine::Cue::Rotate?"UnitRotateSound":"DragValidSound");
+                    if(it!=sounds.end()) name=upper(it->second);
+                }
                 if(cue==engine::Cue::Victory){
                     for(unsigned j=0;j<world.count;++j) if(world.actors[j].solver){
                         auto candidate=objects[j].kind+"_VICTORY.DDS";
@@ -359,8 +364,11 @@ int main(int argc,char** argv) try {
                     continue;
                 }
                 if(!automatic && !menu.open && panel.screen==Screen::Game){
-                    hud->hot=engine::Hud::hit(input.x,input.y);
+                    int oldHot=hud->hot;
+                    hud->hot=hud->hit(input.x,input.y);
+                    if(hud->hot>=0 && oldHot!=hud->hot) hud->cue(*host,"ButtonOverSound");
                     if(input.click && hud->hot>=0){
+                        hud->cue(*host,!hud->hot?"GoStopSound":"ButtonDownSound");
                         input.click=false;
                         switch(hud->hot){
                         case 0:input.activate=true;break;
@@ -389,6 +397,15 @@ int main(int argc,char** argv) try {
                     int previousSelection=panel.selected;
                     int pick=-1;
                     if(state==Screen::Headquarters){
+#ifdef DESKTOP
+                        if(input.click && engine::Rect{16,8,250,180}.has((1+input.x)*576,(1-input.y)*360)){
+                            if(auto clip=hal::video(root/"lmiintro.avi")){
+                                if(!hal::intro(*host,*clip,false)) return 0;
+                                lastMusic.clear();
+                            }
+                            continue;
+                        }
+#endif
                         if(input.horizontal || input.zoom)
                             hq.offset=std::clamp(hq.offset+.18f*(input.horizontal+input.zoom),-.54f,.54f);
                         if(input.vertical || input.cycle) panel.selected=(panel.selected+4+input.vertical+input.cycle)%4;
@@ -401,6 +418,21 @@ int main(int argc,char** argv) try {
                             if(input.click) pick=target;
                         }
                         if(input.activate) pick=panel.selected;
+                    }else if(state==Screen::Victory || state==Screen::Failure){
+                        bool won=state==Screen::Victory;
+                        int count=won?3:2;
+                        panel.selected=(panel.selected+count+input.vertical+input.cycle)%count;
+                        for(int j=0;j<count;++j){
+                            auto name=std::string(won?"MenuRewardAdventureGroup/":"MenuAbortGroup/")+hud->resultButton(won,j);
+                            if((input.click || input.x!=hud->cursorX || input.y!=hud->cursorY) &&
+                               hud->layout.box(name).has((input.x+1)*576,(1-input.y)*360)){
+                                panel.selected=j;
+                                if(input.click) pick=j;
+                            }
+                        }
+                        hud->cursorX=input.x;hud->cursorY=input.y;
+                        if(input.activate) pick=panel.selected;
+                        if(!won && pick==1) pick=2;
                     }else pick=panel.pick(input,int(panel.buttons(muted,enhanced,profile.russian,profile.volume).size()));
                     if(pick>=0) hud->cue(*host,"MenuChoiceDownSound");
                     else if(previousSelection!=panel.selected) hud->cue(*host,"ButtonOverSound");
@@ -421,7 +453,7 @@ int main(int argc,char** argv) try {
                             fadeOut();
                             mission->reset();
                             world.ticks=0;
-                            if(!input.reset && pick==0 && state==Screen::Failure) mission->run();
+                            if(!input.reset && pick==1 && state==Screen::Victory) mission->run();
                             panel.show(Screen::Game);
                             start=Clock::now();
                             input={};
@@ -439,7 +471,15 @@ int main(int argc,char** argv) try {
                                 settings.row=10;settings.capture=true;
                                 drawScene();hud->settings(settings,*host);host->capture("settings.bmp");
                                 selectLevel("M1010.PUZ",Screen::Brief);}
-                            else {host->capture("brief.bmp");present();return 0;}
+                            else {
+                                host->capture("brief.bmp");
+                                for(auto test:{Screen::Victory,Screen::Failure}){
+                                    panel.show(test);drawScene();hud->panel(panel,levelName,muted,enhanced,objects);
+                                    host->capture(test==Screen::Victory?"victory.bmp":"failure.bmp");
+                                }
+                                menu.story=1;drawScene();hud->menu(menu,muted);host->capture("story.bmp");
+                                present();return 0;
+                            }
                             present();break;
                         }
                         present();
@@ -480,8 +520,23 @@ int main(int argc,char** argv) try {
                     start+=Clock::now()-pauseStart;
                     input={};worldX=worldY=0;
                 }
-                bool overRack=std::abs(input.x)<=1 && input.y>=-1 && input.y<=-.70555f;
-                if(!overRack){input.x=worldX;input.y=worldY;}
+                bool overRack=std::abs(input.x)<=1 && input.y>=-1 && input.y<=1-611.f/360;
+                if(overRack){
+                    float x=(1+input.x)*576,y=(1-input.y)*360;
+                    bool card=x>=249 && x<897 && y>=611 && y<709;
+                    if(card){input.x=(x-249)/324-1;input.y=-.9f;}
+                    else {
+                        if(input.click && y>=628 && y<670){
+                            if(x>=1006 && x<1050){toolbox.linkMode=!toolbox.linkMode;toolbox.selected=-1;toolbox.route.clear();}
+                            if(x>=1050 && x<1092) input.reverse=true;
+                            if(x>=1094 && x<1136) input.cancel=true;
+                            if(x>=118 && x<154 && mission->inventory().size()>engine::Toolbox::perPage)
+                                toolbox.selected=toolbox.first()+9<int(mission->inventory().size())?toolbox.first()+9:0;
+                        }
+                        input.click=input.remove=input.rotate=false;
+                        input.y=-.75f;
+                    }
+                }else {input.x=worldX;input.y=worldY;}
                 if(input.page && !automatic){fadeOut();page=input.page;break;}
                 {
                     if(input.reset) mission->reset();
@@ -495,7 +550,9 @@ int main(int argc,char** argv) try {
                     if(!automatic){
                         auto action=input;
                         if(!overRack && worldY<=-.70555f) action.click=action.remove=action.rotate=false;
+                        int previous=toolbox.selected;
                         toolbox.handle(action,orbit.view());
+                        if(previous!=toolbox.selected && toolbox.selected>=0) hud->cue(*host,"MouseSelectSound");
                         rejected=toolbox.invalid && (input.click || input.put);
                     }
                     if(input.activate){
@@ -503,9 +560,12 @@ int main(int argc,char** argv) try {
                         else mission->reset();
                     }
                 }
+                auto previewInput=input;
                 if(overRack){input.x=worldX;input.y=worldY;}
                 orbit.step(input,objects,mission->state()==engine::Phase::Running);
-                toolbox.preview(input,orbit.view());
+                int lastHover=toolbox.hover;
+                toolbox.preview(previewInput,orbit.view());
+                if(toolbox.hover>=0 && toolbox.hover!=lastHover) hud->cue(*host,"ButtonOverSound");
                 hud->cursorX=input.x;hud->cursorY=input.y;
             }
             {

@@ -31,9 +31,20 @@ public:
     int hot=-1;
     float cursorX=0,cursorY=0;
     bool pad=false;
-    static int hit(float x,float y){
-        float u=(x+1)*576-166,v=(1-y)*360;
-        return u>=0 && u<800 && int(u)%160<154 && v>=6 && v<42?int(u)/160:-1;
+    const Scene* scene=nullptr;
+    void miniature(const Model&,Rect);
+    static const char* resultButton(bool won,int j){
+        const char* reward[]={"MenuRewardContinueButton","MenuRewardInstantReplayButton","MenuRewardReturnHQButton"};
+        return won?reward[j]:j?"MenuAbortReturnHQButton":"MenuAbortTryAgainButton";
+    }
+    Rect slot(int i) const {return {249.f+72*i,611,72,98};}
+    Rect control(int i) const {
+        if(i==0 || i==4) return layout.box(i?"Menu":"GoStop");
+        return {975.f+52*(i-1),17,46,46};
+    }
+    int hit(float x,float y) const {
+        for(int j=0;j<5;++j) if(control(j).has((1+x)*576,(1-y)*360)) return j;
+        return -1;
     }
     void settings(const Settings&,const hal::Host&);
     void fade(float);

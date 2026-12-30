@@ -15,34 +15,7 @@ void quad(std::vector<Vertex>& list,float x,float y,float w,float h,unsigned rgb
     }
 }
 int half(const uint8_t* p){return int16_t(p[0]|(p[1]<<8));}
-std::string label(const std::string& kind,bool ru){
-    static const std::map<std::string,std::string> names={
-        {"U0179","ARROW"},{"U0177","JUMP"},{"U0023","SPRING"},{"U0164","STAIRS"},
-        {"U0181","BELT"},{"U0198","LASER"},{"U0200","MIRROR"},{"U0132","V MIRROR"},
-        {"U0016","TOWER"},{"U0033","SLIDE"},{"U0045","POWER"},{"U0071","MOTOR"},
-        {"U0074","PULLEY"},{"U0078","WINCH"},{"U0026","PUNCH"},{"U0184","TURBO"},
-        {"U0197A","BOMB"},{"U0197B","REMOTE"},{"U0206","SEESAW"},{"U0027","SEESAW"},
-        {"U0038","CANNON"},{"U0201","EJECT"},{"U0188","LIFT"},{"U0004","DIVE"},
-        {"U0017","CATAPULT"},{"U0022","LAUNCH"},{"U0057","NUDGE"},{"U0067","MOTOR"},
-        {"U0157","DYNAMO"},{"U0166","L POWER"},{"U0175","MOTOR"},{"U0186","PUNCH"},
-        {"U0204","LASER"},{"U0165","HANGER"}};
-    if(ru){
-        static const std::map<std::string,std::string> russian={
-            {"U0179",u8"СТРЕЛКА"},{"U0177",u8"ПРЫЖОК"},{"U0023",u8"БАТУТ"},{"U0164",u8"ЛЕСТНИЦА"},
-            {"U0181",u8"ЛЕНТА"},{"U0198",u8"ЛАЗЕР"},{"U0200",u8"ЗЕРКАЛО"},{"U0132",u8"ЗЕРКАЛО В"},
-            {"U0016",u8"БАШНЯ"},{"U0033",u8"ГОРКА"},{"U0045",u8"ПИТАНИЕ"},{"U0071",u8"МОТОР"},
-            {"U0074",u8"БЛОК"},{"U0078",u8"ЛЕБЕДКА"},{"U0026",u8"УДАР"},{"U0184",u8"ТУРБО"},
-            {"U0197A",u8"БОМБА"},{"U0197B",u8"ПУЛЬТ"},{"U0206",u8"КАЧЕЛИ"},{"U0027",u8"КАЧЕЛИ"},
-            {"U0038",u8"ПУШКА"},{"U0201",u8"ЗАПУСК"},{"U0188",u8"ЛИФТ"},{"U0004",u8"НЫРОК"},
-            {"U0017",u8"КАТАПУЛЬТА"},{"U0022",u8"ПУСК"},{"U0057",u8"ТОЛЧОК"},{"U0067",u8"МОТОР"},
-            {"U0157",u8"ДИНАМО"},{"U0166",u8"ДАТЧИК"},{"U0175",u8"МОТОР"},{"U0186",u8"УДАР"},
-            {"U0204",u8"ЛАЗЕР"},{"U0165",u8"ПОДВЕС"}};
-        auto localized=russian.find(kind);
-        if(localized!=russian.end()) return cp1251(localized->second);
-    }
-    auto it=names.find(kind);
-    return it==names.end()?kind:it->second;
-}
+
 }
 Hud::Hud(Resources assets,hal::IRenderer& r):renderer(r),font(assets.get("Etc.pac","EUROSTILE BOLD.DDF")),assets(assets),layout(assets.get("Etc.pac","UILAYOUT.TXT")),catalog(assets){
     if(font.size<86+94*18 || !hal::equal({font.data,4},"FNT2") || half(font.data+72)!=33)
@@ -100,36 +73,11 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
     panels.clear();letters.clear();
     auto phase=m.state();
     bool plan=phase==Phase::Planning;
-    unsigned accent=phase==Phase::Blocked?red:plan?gold:cyan;
     bool ru=profile && profile->russian;
-    const char* localizedStates[]={u8"ПЛАН",u8"ЗАПУСК",u8"ПРОВАЛ",u8"ПОБЕДА"};
-    const char* states[]={"PLANNING","RUNNING","FAILED","COMPLETE"};
-    if(art["GUI.TGA"]){
-        tile(0,0,1152,48,24,76,7,170);
-        tile(0,614,1152,34,24,76,7,170);
-        chrome();
-    }else quad(panels,0,0,1152,48,ink,0,0,0,0,.96f);
-    quad(panels,0,46,1152,2,accent);
-    paragraph(12,12,146,32,18,white,catalog.mission(level,ru));
+    auto title=catalog.mission(level,ru);
+    centered({121,11,470,38},23,0x001525,title);
+    centered({120,9,470,38},23,0xffffb2,title);
     if(debug) text(12,127,15,white,level);
-    const char* enButtons[]={plan?"START  Space":"STOP  Space","RESET  R","NEXT AGENT","CAMERA  F","MENU  Esc"};
-    const char* ruButtons[]={plan?"ПУСК  Space":"СТОП  Space","СБРОС  R","СЛЕД. АГЕНТ","КАМЕРА  F","МЕНЮ  Esc"};
-    if(pad){
-        enButtons[0]=plan?"START":"STOP";ruButtons[0]=plan?"ПУСК":"СТОП";
-        enButtons[1]=plan?"RESET":"B  RESET";ruButtons[1]=plan?"СБРОС":"B  СБРОС";
-        enButtons[2]="RB  NEXT";ruButtons[2]="RB  ДАЛЕЕ";
-        enButtons[3]="RS  CAMERA";ruButtons[3]="RS  КАМЕРА";
-        enButtons[4]="BACK";ruButtons[4]="BACK";
-    }
-    for(int i=0;i<5;++i){
-        float x=166+160*i;
-        bool disabled=i==2 && plan;
-        plate(x,5,154,38,hot==i);
-        if(!i) tile(x+3,7,34,34,plan?69:131,1,62,62);
-        text(x+40,30,14,disabled?muted:hot==i?gold:white,ru?cp1251(ruButtons[i]):enButtons[i]);
-    }
-    quad(panels,980,10,156,27,accent);
-    text(1001,30,15,ink,ru?cp1251(localizedStates[unsigned(phase)]):states[unsigned(phase)]);
     if(m.data().training){
         const char* en[]={"","Space: follow all four floor arrows","L: power switch, then lift","L: motor, then laser","L: winch, pulley, then seesaw"};
         const char* rus[]={"",u8"Пробел: пройди четыре стрелки",u8"L: выключатель, затем подъёмник",u8"L: мотор, затем лазер",u8"L: лебёдка, блок, затем качели"};
@@ -146,98 +94,76 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
         text(32,91,16,gold,tip);
     }
     auto& tools=m.inventory();
-    if(!art["GUI.TGA"]) quad(panels,0,614,1152,34,ink);
-    quad(panels,0,614,1152,2,gold);
-    float rack=std::max(1,std::min(9,int(tools.size())-box.first()))*128.f;
-    quad(panels,0,648,tools.empty()?350:rack,72,ink);
-    tile(0,646,6,74,4,74,17,178);
-    text(16,637,14,cyan,(ru?cp1251(u8"ГАДЖЕТЫ   "):"TOOLBOX   ")+std::to_string(tools.size()));
-    if(tools.size()>Toolbox::perPage && plan) text(145,636,12,gold,ru?cp1251(u8"ДАЛЬШЕ"):"NEXT");
-    if(box.invalid) text(214,637,13,red,ru?cp1251(u8"ВЫБЕРИТЕ ДРУГУЮ ПОЗИЦИЮ ИЛИ РАЗЪЕМ"):"INVALID TARGET   /   TRY ANOTHER POSITION OR PORT");
-    else if(plan && pad){
-        const unsigned colors[]={0x78da54,0xff6347,0x44baff,0xffca20};
-        const char* en[]={"PLACE","BACK","TURN","LINK / FLIP"};
-        const char* rus[]={"ВЫБОР","НАЗАД","ПОВОРОТ","СВЯЗЬ / СМЕНА"};
-        for(int i=0;i<4;++i){
-            float x=226+i*134;
-            for(int row=-10;row<=10;++row){
-                float half=std::sqrt(float(110-row*row));
-                quad(panels,x-half,630+row,2*half,1,colors[i]);
-            }
-            text(x-5,635,14,ink,std::string(1,"ABXY"[i]));
-            text(x+16,635,12,white,ru?cp1251(rus[i]):en[i]);
-        }
-        text(808,636,14,gold,ru?cp1251("LB / RB   ГАДЖЕТЫ"):"LB / RB   TOOLBOX");
-    }
-    else if(!box.route.empty()) text(214,637,13,gold,ru?cp1251(u8"L   ДОБАВИТЬ БЛОК ИЛИ КОНЕЦ      C   ОТМЕНА"):"L   ADD PULLEY OR ENDPOINT      C   CANCEL");
-    else if(plan) text(210,637,13,white,ru?cp1251("TAB  ВЫБОР    G  СТАВИТЬ    T  ПОВОРОТ    ПКМ  УБРАТЬ"):"TAB  SELECT    G  PLACE    T  TURN    RMB  STORE");
-    if(plan && !pad){
-        for(int i=0;i<3;++i){
-            float x=808+112*i;
-            plate(x,617,108,28,box.linkMode && !i);
-            text(x+9,637,13,box.linkMode && !i?gold:white,ru?cp1251(i==0?"L  СВЯЗЬ":i==1?"P  СМЕНА":"C  ОТМЕНА"):(i==0?"L  LINK":i==1?"P  FLIP":"C  CANCEL"));
-        }
-    } else if(!plan && pad) text(214,637,14,white,ru?cp1251("LB / RB    АГЕНТ     START    СТОП"):"LB / RB    AGENT     START    STOP");
-    else if(!plan) text(214,637,13,muted,ru?cp1251("TAB   СЛЕДУЮЩИЙ АГЕНТ"):"TAB   NEXT AGENT");
-    for(int i=box.first();i<std::min(int(tools.size()),box.first()+Toolbox::perPage);++i){
-        auto& item=objects[tools[i]];
-        float x=128*(i-box.first())+5;
-        bool chosen=i==box.selected;
-        plate(x,648,118,65,chosen);
-        quad(panels,x+5,651,108,3,chosen?white:item.visible?cyan:muted);
-        int count=0;
-        for(auto id:tools) if(!objects[id].visible && objects[id].kind==item.kind) ++count;
-        auto color=chosen?gold:white;
-        paragraph(x+7,655,106,25,12,color,catalog.unit(item.kind,ru));
-        text(x+7,702,15,color,std::to_string(i-box.first()+1));
-        text(x+78,702,14,color,"x"+std::to_string(count));
-        auto k=label(item.kind,false);
-        bool jump=k=="JUMP" || k=="SPRING" || k=="LIFT" || k=="LAUNCH" || k=="EJECT" || k=="CATAPULT";
-        bool beam=k=="LASER" || k=="CANNON";
-        bool mirror=k.find("MIRROR")!=k.npos;
-        // Draw each symbol using the same virtual pixels as the hit zones.
-        unsigned tint=chosen?gold:cyan;
-        if(!assets.get("Etc.pac",(item.kind+(m.negative(tools[i])?"_B.TGA":"_A.TGA")).c_str())) for(int j=-10;j<=10;++j){
-            float u=x+48,v=695;
-            if(mirror) quad(panels,u+j,v-j,3,3,tint);
-            else if(beam) quad(panels,u+j,v,3,3,chosen?ink:red);
-            else if(k=="PULLEY" || k=="MOTOR" || k=="WINCH"){
-                for(int sign:{-1,1}) quad(panels,u+j,v+sign*std::sqrt(float(100-j*j)),3,3,tint);
-            } else {
-                quad(panels,u+(jump?0:j),v+(jump?j:0),3,3,tint);
-                if(j>2) for(int sign:{-1,1})
-                    quad(panels,u+(jump?sign*(10-j):j),v+(jump?-j:sign*(10-j)),3,3,tint);
+    auto bg=layout.box("TBoxBGBut");
+    if(plan && !tools.empty()){
+        quad(panels,bg.x,bg.y,bg.w,bg.h,0x00038c,0,0,0,0,.8f);
+        for(int j=box.first();j<std::min(int(tools.size()),box.first()+Toolbox::perPage);++j){
+            auto r=slot(j-box.first());
+            auto& item=objects[tools[j]];
+            if(j==box.selected || j==box.hover) quad(panels,r.x,r.y,r.w,r.h,0x00bbff,0,0,0,0,.56f);
+            int count=0;
+            for(auto id:tools) if(!objects[id].visible && objects[id].kind==item.kind) ++count;
+            text(r.x+3,r.y+20,15,0x64ccff,std::to_string(j-box.first()+1));
+            text(r.x+r.w-23,r.y+21,17,0xffffb2,std::to_string(count));
+            centered({r.x,r.y+70,r.w,23},16,white,catalog.unit(item.kind,ru));
+            if(j==box.hover || (box.hover<0 && j==box.selected)){
+                auto body=catalog.get(item.kind+" desc",ru,catalog.unit(item.kind,ru));
+                quad(panels,260,515,632,84,0x003643,0,0,0,0,.89f);
+                paragraph(275,521,602,71,18,0x83dbff,body);
             }
         }
-        if(m.negative(tools[i])) text(x+102,700,12,color,"-");
-        if(i==box.hover){
-            auto tip=[&](const char* a,const char* b){return ru?cp1251(a):std::string(b);};
-            auto desc=jump?tip("Подбрасывает агента","Launch an agent"):
-                beam?tip("Стреляет по направлению установки","Fire along the selected axis"):
-                mirror?tip("Перенаправляет луч","Redirect a beam"):
-                k=="ARROW"?tip("Меняет направление агента","Redirect an agent"):
-                k=="PULLEY" || k=="WINCH"?tip("Передаёт усилие троса","Transmit rope tension"):
-                k=="MOTOR" || k=="POWER" || k=="DYNAMO"?tip("Питает механизм","Power a device"):
-                k=="BOMB"?tip("Разрушает преграды","Destroy obstacles"):
-                tip("Выберите и укажите место на поле","Select and place on the board");
-            float left=std::min(x,642.f);
-            quad(panels,left,557,504,48,ink);
-            text(left+12,587,16,white,catalog.unit(item.kind,ru)+"   /   "+desc);
-        }
     }
-    if(tools.empty()) text(16,690,15,muted,ru?cp1251(u8"НЕТ ПЕРЕНОСНЫХ ГАДЖЕТОВ"):"NO MOVABLE GADGETS");
     chrome();
-    const char* icons[]={"","ROTATECCW","NEXT_CAM","ICAM","MENU"};
-    for(int i=1;i<5;++i){
-        std::string key=icons[i];
-        if(hot==i && assets.get("Etc.pac",(key+"_ROLL.TGA").c_str())) key+="_ROLL";
-        picture(key+".TGA",173+i*160,10,28,28);
+    for(int j=0;j<5;++j){
+        auto r=control(j);
+        std::string key=j==0?(plan?"GO":"STOP"):j==1?"ROTATECCW":j==2?"NEXT_CAM":j==3?"ICAM":"MENU";
+        if(hot==j && assets.get("Etc.pac",(key+"_ROLL.TGA").c_str())) key+="_ROLL";
+        picture(key+".TGA",r.x,r.y,r.w,r.h);
     }
-    for(int i=box.first();i<std::min(int(tools.size()),box.first()+Toolbox::perPage);++i){
-        auto key=objects[tools[i]].kind+(m.negative(tools[i])?"_B.TGA":"_A.TGA");
-        if(assets.get("Etc.pac",key.c_str())) picture(key,40+128*(i-box.first()),680,30,30);
+    if(plan){
+        for(int j=box.first();j<std::min(int(tools.size()),box.first()+Toolbox::perPage);++j){
+            auto r=slot(j-box.first());
+            auto kind=objects[tools[j]].kind;
+            auto key=kind+(m.negative(tools[j])?"_B.TGA":"_A.TGA");
+            if(assets.get("Etc.pac",key.c_str())) picture(key,r.x+10,r.y+18,52,52);
+            else if(scene && scene->model(kind)) miniature(*scene->model(kind),r);
+        }
+        if(tools.size()>Toolbox::perPage) picture("TOOLBOXARROW.TGA",118,632,36,36);
+        picture("CORDICON.TGA",1006,628,42,42);
+        picture("ROTATECW.TGA",1050,628,42,42);
+        picture("CLOSE.TGA",1094,628,42,42);
+    }else{
+        for(auto& o:objects) if(o.kind.compare(0,4,"T001")==0){
+            auto r=layout.box(o.kind);
+            if(r.w) picture(o.kind+".TGA",r.x,r.y,r.w,r.h);
+        }
     }
     flush();
+}
+void Hud::miniature(const Model& model,Rect r){
+    // Orthographic preview of the same FIN mesh and materials as the world.
+    float left=1e9f,right=-1e9f,top=1e9f,bottom=-1e9f;
+    auto project=[](Vertex v){
+        float x=v.x,y=v.y;
+        v.x=.87f*x-.5f*y;v.y=.5f*x+.87f*y-v.z*.7f;
+        return v;
+    };
+    for(auto& entry:model.batches) for(auto v:entry.second.vertices){
+        v=project(v);
+        left=std::min(left,v.x);right=std::max(right,v.x);
+        top=std::min(top,v.y);bottom=std::max(bottom,v.y);
+    }
+    float scale=50/std::max({1.f,right-left,bottom-top});
+    for(auto& entry:model.batches){
+        auto vertices=entry.second.vertices;
+        for(auto& v:vertices){
+            v=project(v);
+            v.x=(r.x+r.w*.5f+(v.x-(left+right)*.5f)*scale)/576-1;
+            v.y=1-(r.y+45+(v.y-(top+bottom)*.5f)*scale)/360;
+            v.z=0;
+        }
+        renderer.overlay(entry.second.base,vertices);
+    }
 }
 void Hud::marker(const Toolbox& box,const Matrix& view,bool planning){
     if(pad && planning){
@@ -490,9 +416,7 @@ void Hud::paragraph(float x,float y,float width,float height,float size,unsigned
 void Hud::panel(const Panel& panel,const std::string& level,bool silent,bool effects,const std::vector<Instance>& items){
     panels.clear();letters.clear();
     auto state=panel.screen;
-    bool home=state==Screen::Headquarters || state==Screen::Settings;
     auto key=Catalog::id(level);
-    unsigned accent=state==Screen::Failure?red:gold;
     if(state==Screen::Headquarters){
         bool russian=profile && profile->russian;
         auto captions=panel.buttons(silent,effects,russian);
@@ -529,58 +453,20 @@ void Hud::panel(const Panel& panel,const std::string& level,bool silent,bool eff
         for(int j=0;j<3;++j) centered({307.f+180*j,499,174,45},22,j==panel.selected?0xffffb2:0x00ffff,labels[j]);
         flush();return;
     }
-    quad(panels,0,0,1152,720,0x020916,0,0,0,0,home?.14f:.74f);
-    tile(0,0,481,720,24,76,7,170);
-    tile(453,0,29,720,4,74,18,178);
-    quad(panels,445,0,8,720,gold);
-    for(int y=0;y<720;y+=24) for(int i=0;i<8;++i) quad(panels,445+i,y+i,1,12,ink);
-    quad(panels,66,316,350,2,0x254557);
-    auto title=state==Screen::Headquarters?"HEADQUARTERS":state==Screen::Settings?"SETTINGS":
-        state==Screen::Brief?"MISSION BRIEFING":state==Screen::Victory?"MISSION COMPLETE":"MISSION FAILED";
     bool ru=profile && profile->russian;
-    auto heading=ru?cp1251(state==Screen::Headquarters?u8"ШТАБ":state==Screen::Settings?u8"НАСТРОЙКИ":
-        state==Screen::Brief?u8"БРИФИНГ":state==Screen::Victory?u8"МИССИЯ ВЫПОЛНЕНА":u8"МИССИЯ ПРОВАЛЕНА"):title;
-    text(66,300,21,accent,heading);
-    auto labels=panel.buttons(silent,effects,ru,profile?profile->volume:75);
-    if(profile && home){
-        auto score=std::to_string(profile->stars.size());
-        text(66,343,14,cyan,(ru?cp1251(u8"ЗВЁЗДЫ   "):"STARS   ")+score+" / 51");
-        text(245,343,13,muted,ru?cp1251(silent?u8"M  МУЗЫКА ВЫКЛ":u8"M  МУЗЫКА ВКЛ"):(silent?"M  MUSIC OFF":"M  MUSIC ON"));
-    }
-    for(int i=0;i<int(labels.size());++i){
-        bool on=panel.selected==i;
-        float y=365+66*i;
-        plate(66,y,350,54,on);
-        tile(70,y+4,46,46,on?193:7,1,61,61);
-        quad(panels,66,y,4,54,on?white:0x2c6574);
-        paragraph(122,y+13,245,31,18,on?gold:white,labels[i]);
-        text(374,y+35,18,on?gold:cyan,">");
-    }
-    if(pad) text(66,682,14,gold,ru?cp1251("A   ПРИНЯТЬ      B   НАЗАД"):"A   CONFIRM      B   BACK");
-    else text(66,682,13,muted,ru?cp1251(u8"СТРЕЛКИ   ВЫБОР     ENTER   ПРИНЯТЬ"):"UP / DOWN    SELECT      ENTER    CONFIRM");
-    if(!home){
-        plate(536,92,562,536);
-        quad(panels,536,92,562,5,gold);
-        tile(536,97,18,531,4,74,18,178);
-        tile(1080,97,18,531,82,74,15,178);
-        text(568,143,18,cyan,catalog.episode(key[1]-48,ru));
-        paragraph(568,152,500,64,22,white,catalog.mission(level,ru));
-        if(state==Screen::Brief) paragraph(782,224,290,188,16,muted,localized(key,"adventure load"));
-        paragraph(568,432,498,178,18,white,localized(key,"goal"));
-    }
+    bool won=state==Screen::Victory;
+    std::string group=won?"MenuRewardAdventureGroup/":"MenuAbortGroup/";
+    auto bg=layout.box(group+(won?"MenuRewardPanel":"MenuAbortPanel"));
+    quad(panels,bg.x,bg.y,bg.w,bg.h,0x003643,0,0,0,0,.7f);
     chrome();
-    picture("ALPHA TEAM.TGA",77,19,232,232);
-    picture("LEGO LOGO.TGA",332,87,84,84);
-    if(!home){
-        picture(key+".TGA",568,222,190,190);
-        int i=0;
-        bool story=state==Screen::Brief && !localized(key,"adventure load").empty();
-        if(!story) for(auto& o:items) if(o.kind.find("T001")==0 && i<6){
-            picture(o.kind+".TGA",796+(i%3)*91,222+(i/3)*94,84,84);
-            ++i;
-        }
-        if(!i && !story) picture("BRIEF_TEAM2.TGA",808,222,190,190);
+    auto title=won?"MenuRewardTitle":"MenuAbortTitle";
+    centered(layout.box(group+title),32,0x48aaff,catalog.get(title,ru,won?"Mission complete":"Mission failed"));
+    auto labels=panel.buttons(silent,effects,ru);
+    for(int j=0;j<(won?3:2);++j){
+        auto id=resultButton(won,j);
+        centered(layout.box(group+id),31,j==panel.selected?0xffffb2:0x00ffff,catalog.get(id,ru,labels[!won && j?2:j]));
     }
+    centered({255,460,642,45},24,0xffffb2,catalog.mission(level,ru));
     flush();
 }
 }
