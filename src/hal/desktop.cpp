@@ -284,7 +284,7 @@ public:
         result.dy=k[SDL_SCANCODE_DOWN]-k[SDL_SCANCODE_UP];
         return result;
     }
-    bool music(Bytes b) override {
+    bool music(Bytes b,bool repeat) override {
         if(!sound) return false;
         Mix_HaltChannel(0);
         if(loop){Mix_FreeChunk(loop);loop=nullptr;}
@@ -292,7 +292,7 @@ public:
         if(b.size<=18 || word(b.data)!=0x20001 || word(b.data+4)!=22050 ||
            word(b.data+12)!=0x100004 || (b.size-18)%4) return false;
         loop=Mix_QuickLoad_RAW(const_cast<uint8_t*>(b.data+18),b.size-18);
-        return loop && Mix_PlayChannelTimed(0,loop,-1,-1)==0;
+        return loop && Mix_PlayChannelTimed(0,loop,repeat?-1:0,-1)==0;
     }
     bool play(Bytes b) override {
         if(!sound || b.size<=18 || word(b.data)!=0x10001 || word(b.data+4)!=22050 ||
@@ -318,6 +318,11 @@ public:
         if(vertices.size()!=size_t(buffer.count)) throw std::runtime_error("Changed mesh topology");
         proc<void,U,U>("glBindBuffer")(GL_ARRAY_BUFFER,buffer.vbo);
         proc<void,U,GLsizeiptr,const void*,U>("glBufferData")(GL_ARRAY_BUFFER,vertices.size()*sizeof(Vertex),vertices.data(),GL_STREAM_DRAW);
+    }
+    void upload(unsigned id,const Image& image) override {
+        gl->active(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D,id);
+        glTexSubImage2D(GL_TEXTURE_2D,0,0,0,image.width,image.height,GL_RGBA,GL_UNSIGNED_BYTE,image.rgba.data());
     }
     void environment(const Atmosphere& a) override {
         glClearColor(a.sky[0],a.sky[1],a.sky[2],1);

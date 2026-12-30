@@ -18,6 +18,7 @@ struct Atmosphere {
     float time=0;
 };
 struct IRenderer {
+    virtual void upload(unsigned,const Image&)=0;
     virtual void environment(const Atmosphere&) {}
     virtual void effects(const std::vector<Vertex>&) {}
     virtual void surface(int) {}

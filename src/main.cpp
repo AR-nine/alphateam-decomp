@@ -1,6 +1,6 @@
 #include "engine/hud.hpp"
 #include "engine/effects.hpp"
-#include "hal/host.hpp"
+#include "hal/video.hpp"
 #include <chrono>
 #include <algorithm>
 #include <cstdio>
@@ -11,12 +11,13 @@
 
 int main(int argc,char** argv) try {
     const bool smoke=argc>1 && std::strcmp(argv[1],"--smoke")==0;
+    bool preview=argc>1 && std::strcmp(argv[1],"--intro-test")==0;
     bool headless=argc>1 && std::strcmp(argv[1],"--headless")==0;
     bool audit=argc>1 && std::strcmp(argv[1],"--audit")==0;
     bool full=argc>1 && std::strcmp(argv[1],"--gl-audit")==0;
     bool tour=full || (argc>1 && std::strcmp(argv[1],"--tour")==0);
     headless|=audit;
-    int first=(headless || smoke || audit || tour)?2:1;
+    int first=(preview || headless || smoke || audit || tour)?2:1;
     auto upper=[](std::string text){
         for(auto& c:text) if(c>='a' && c<='z') c-=32;
         return text;
@@ -62,6 +63,14 @@ int main(int argc,char** argv) try {
     if(smoke || tour) throw std::runtime_error("Rebuild with DESKTOP=ON");
     headless=true;
 #endif
+    if(host && (preview || (argc==first && !tour && !smoke))){
+        auto path=fs::absolute(argv[0]).parent_path()/"intro.cache";
+        if(!fs::exists(path)) path=path.parent_path().parent_path()/"intro.cache";
+        if(auto movie=hal::video(path)){
+            if(!hal::intro(*host,*movie,preview)) return 0;
+            if(preview) return 0;
+        }else if(preview) throw std::runtime_error("Missing or invalid intro.cache");
+    }
     for(;;){
         if(host) host->clearScene();
         auto levelName=levels[current].c_str();

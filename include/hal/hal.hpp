@@ -23,7 +23,7 @@ struct IInput {
 };
 struct IAudio {
     virtual bool play(Bytes pcm)=0;
-    virtual bool music(Bytes pcm)=0;
+    virtual bool music(Bytes pcm,bool repeat=true)=0;
     virtual ~IAudio()=default;
 };
 uint32_t word(const uint8_t*);
