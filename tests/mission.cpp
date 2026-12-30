@@ -1,4 +1,4 @@
-#include "engine/m1010.hpp"
+#include "engine/mission.hpp"
 #include "hal/host.hpp"
 #include <cstdio>
 #include <string>
@@ -13,7 +13,7 @@ int main(int argc,char** argv){
     add("U0179",0,-60,"");
     add("U0179",0,60,"");
     add("OG0019A",-180,0,"S;Goal;x;S;Tagname;door;");
-    add("T0011",90,60,"");
+    source+="T0011;solver;90;60;0;1.5708;0;0;1;S;Solver;x;\n";
     add("OG0019B",-120,-60,"S;Activate;panel;");
     add("OG0004",-180,-60,"S;Activate;door;S;Tagname;panel;");
     hal::Bytes level{reinterpret_cast<const uint8_t*>(source.data()),uint32_t(source.size())};
@@ -28,6 +28,12 @@ int main(int argc,char** argv){
     std::vector<engine::Instance> objects;
     for(unsigned i=0;i<world.count;++i) objects.emplace_back(world.actors[i]);
     engine::Mission m(world,objects);
+    unsigned lower=world.count,agent=world.count;
+    for(unsigned i=0;i<world.count;++i){
+        if(world.actors[i].solver) agent=i;
+        if(objects[i].kind=="U0179" && (lower==world.count || objects[i].y<objects[lower].y)) lower=i;
+    }
+    CHECK(agent<world.count && lower<world.count);
     using engine::Phase;
     using engine::Cue;
     CHECK(m.state()==Phase::Planning && !m.open());
@@ -41,11 +47,11 @@ int main(int argc,char** argv){
     CHECK(m.open() && m.state()==Phase::Planning);
     m.run();
     CHECK(!world.solved && !m.open());
-    m.select(m.secondTile());
+    m.select(lower);
     for(int i=0;i<300;++i) m.tick();
     CHECK(m.state()==Phase::Blocked && !m.open() && !world.solved);
     m.reset();
-    m.select(m.secondTile());
+    m.select(lower);
     CHECK(m.consume(Cue::Tile));
     m.run();
     int button=0,door=0,arrived=0;
@@ -53,11 +59,11 @@ int main(int argc,char** argv){
         m.tick();
         if(m.consume(Cue::Button)) button=tick;
         if(m.consume(Cue::Door)) door=tick;
-        if(m.consume(Cue::Agent)) arrived=tick;
+        if(!arrived && m.state()==Phase::Complete) arrived=tick;
     }
     CHECK(button>0 && door==button+3 && arrived>door+29);
     CHECK(m.state()==Phase::Complete && world.solved && m.open());
-    CHECK(objects[m.agentIndex()].y==objects[m.doorIndex()].y);
+    CHECK(objects[agent].y==objects[m.doorIndex()].y);
     std::printf("button=%d door=%d complete=%d\n",button,door,arrived);
     return 0;
 }

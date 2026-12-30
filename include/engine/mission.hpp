@@ -1,0 +1,42 @@
+#pragma once
+#include "engine/scene.hpp"
+namespace engine {
+enum class Phase { Planning, Running, Blocked, Complete };
+enum class Cue { Click, Tile, Button, Door, Step, Jump, Laser, Belt, Count };
+const char* soundName(Cue);
+class Mission {
+    struct Walker {
+        unsigned id,node,target,steps=0,wait=0,travel=0;
+        int heading;
+        bool stopped=false,jump=false;
+        float x=0,y=0,z=0,distance=0;
+        unsigned duration=0;
+        Walker(unsigned i,int dir):id(i),node(i),target(i),heading(dir){}
+    };
+    World& world;
+    std::vector<Instance>& objects;
+    std::vector<Instance> layout;
+    std::vector<Walker> walkers;
+    std::vector<std::array<unsigned,4>> edges;
+    unsigned events=0;
+    Phase phase=Phase::Planning;
+    void emit(Cue cue){events|=1u<<unsigned(cue);}
+    void build();
+    void advance(Walker&);
+    void aim(Walker&,unsigned);
+    void laser(unsigned);
+public:
+    Mission(World&,std::vector<Instance>&);
+    Phase state() const {return phase;}
+    unsigned panelIndex() const;
+    unsigned doorIndex() const;
+    bool open() const;
+    bool editable(unsigned) const;
+    bool consume(Cue);
+    void select(unsigned);
+    void apply(const World&);
+    void reset();
+    void run();
+    void tick();
+};
+}

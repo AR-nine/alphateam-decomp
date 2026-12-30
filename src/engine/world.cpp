@@ -36,9 +36,16 @@ bool World::parse(Bytes puz){
         auto take=[&](){return field(row,';');};
         Bytes kind=take();
         if(!row || equal(kind,"Camera")) continue;
+        if(kind.size && kind.data[0]==':'){
+            field(kind,':');
+            field(kind,':');
+            if(!kind) return false;
+        }
         if(count==512) return false;
         Actor& a=actors[count++];
+        a={};
         a.kind=kind;
+        a.required=1;
         a.name=take();
         a.tag=a.target={};
         a.pending=a.active=a.goal=a.locked=false;
@@ -55,7 +62,13 @@ bool World::parse(Bytes puz){
             auto type=take(),key=take(),value=take();
             if(equal(type,"I") && equal(key,"Locked")) a.locked=coordinate(value)!=0;
             if(equal(type,"I") && equal(key,"Invisible")) a.invisible=coordinate(value)!=0;
+            if(equal(key,"Number") && coordinate(value)>0) a.required=coordinate(value);
+            if(equal(key,"On") || equal(key,"BeltSpeed")) a.on=coordinate(value)!=0;
             if(!equal(type,"S")) continue;
+            if(equal(key,"Solver")) a.solver=true;
+            if(equal(key,"DriveActor")) a.driver=value;
+            if(equal(key,"Actor1")) a.ends[0]=field(value,'-');
+            if(equal(key,"Actor2") || equal(key,"Actor0")) a.ends[1]=field(value,'-');
             if(equal(key,"Activate")) a.target=value;
             if(equal(key,"Tagname")) a.tag=value;
             if(equal(key,"Goal")) a.goal=true;
@@ -69,22 +82,31 @@ bool World::signal(const char* tag){
         if(actors[i].tag && equal(actors[i].tag,tag)) hit=actors[i].pending=true;
     return hit;
 }
+static bool match(Bytes a,Bytes b){
+    if(!a || a.size!=b.size) return false;
+    for(unsigned i=0;i<a.size;++i){
+        auto fold=[](int x){return x>='A' && x<='Z'?x+32:x;};
+        if(fold(a.data[i])!=fold(b.data[i])) return false;
+    }
+    return true;
+}
 void World::tick(){
     ++ticks;
     for(uint32_t i=0;i<count;++i){
         Actor& a=actors[i];
         if(a.active) ++a.age;
+        if(a.on && !a.active) a.pending=true;
         if(a.pending){ a.active=true; a.pending=false; solved|=a.goal; }
     }
     for(uint32_t i=0;i<count;++i){
         Actor& a=actors[i];
-        if(!a.active || a.age || !a.target) continue;
+        if(!a.active || a.age) continue;
         for(uint32_t j=0;j<count;++j){
             Actor& b=actors[j];
-            if(b.active || a.target.size!=b.tag.size) continue;
-            uint32_t k=0;
-            while(k<b.tag.size && b.tag.data[k]==a.target.data[k]) ++k;
-            if(k==b.tag.size) b.pending=true;
+            if(b.active) continue;
+            if(match(a.target,b.tag) && ++b.received>=(b.goal?b.required:1)) b.pending=true;
+            if(match(a.name,b.driver) || (!b.driver && match(a.name,b.ends[1]))) b.pending=true;
+            for(auto end:a.ends) if(match(end,b.name) && !match(b.name,a.driver)) b.pending=true;
         }
     }
 }
