@@ -10,6 +10,10 @@ struct Director {
     Vec follow,stage,facing,lastEye,lastDirection;
     float lastFov=60;
     bool staged=false;
+    Shot anchor;
+    unsigned flightTick=18;
+    int mount=-1;
+    bool introClear=false;
     bool ready()const{return delay && elapsed>=delay;}
     void update(Orbit& orbit,const Mission& mission,const std::vector<Instance>& list,
                 const Scene& scene,bool skipIntro,const hal::Input& in){
@@ -17,6 +21,9 @@ struct Director {
         bool changed=last!=phase;
         if(changed){wide=chase=false;elapsed=delay=0;last=phase;intro=180;}
         ++elapsed;
+        const bool continuing=active;
+        const int previousMount=mount;
+        mount=-1;
         active=staged=false;
         if(!automatic){
             delay=phase==Phase::Blocked?mission.failureDelay():1;
@@ -40,9 +47,22 @@ struct Director {
             float score=1e10f;
             for(auto& s:bank.shots) if(s.tag==tag){
                 float d=(subject-s.eye).length();
-                if(d>bank.nearZ && d<score){best=&s;score=d;}
+                if(d<=bank.nearZ || d>=bank.farZ) continue;
+                if(aim && !orbit.clearPath(s.eye,subject)) continue;
+                // Retain the current mount near a bisector to avoid frame-to-frame switching.
+                float rank=d*((&s-bank.shots.data())==previousMount?.8f:1.f);
+                if(rank<score){best=&s;score=rank;}
             }
-            if(best) set(best->eye,aim?subject-best->eye:best->forward,best->fov);
+            if(best){
+                mount=int(best-bank.shots.data());
+                if(!continuing || previousMount!=mount){
+                    anchor={lastEye,lastDirection,lastFov,{},{}};
+                    flightTick=continuing && phase!=Phase::Blocked && orbit.clearPath(lastEye,best->eye)?0:18;
+                }
+                Shot goal{best->eye,aim?(subject-best->eye).unit():best->forward,best->fov,{},{}};
+                if(flightTick<18) goal=flight(anchor,goal,++flightTick/18.f);
+                set(goal.eye,goal.forward,goal.fov);
+            }
             return best!=nullptr;
         };
         if(phase==Phase::Planning){
@@ -52,8 +72,10 @@ struct Director {
                 auto& first=bank.shots.front();
                 if(first.tag.empty() && first.forward.z>-.55f){
                     float t=std::clamp((intro-55.f)/55.f,0.f,1.f);
-                    t=t*t*(3-2*t);
-                    set(first.eye*(1-t)+orbit.eye()*t,first.forward*(1-t)+orbit.forward()*t,first.fov);
+                    if(intro==1) introClear=orbit.clearPath(first.eye,orbit.eye());
+                    if(!introClear && t>0) return;
+                    auto view=flight(first,{orbit.eye(),orbit.forward(),orbit.fov,{},{}},t);
+                    set(view.eye,view.forward,view.fov);
                 }
             }
             return;
@@ -134,6 +156,7 @@ struct Director {
         follow=follow*.83f+target*.17f;
         if(agent.kind=="T0001" && choose("TEEVEE_CAM",follow,true)) return;
         if(agent.playback.motion==Motion::Press && choose("fixed_pan",follow,true)) return;
+        if(choose("Intelligent",follow,true)) return;
         Vec eye=orbit.safe(follow,follow-orbit.forward()*std::clamp(orbit.radius/orbit.zoom,185.f,345.f));
         set(eye,follow-eye,orbit.fov);
     }

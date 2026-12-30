@@ -187,3 +187,9 @@ In planning, click a curved cyan arrow once to cycle to the previous or next aut
 For a short playback check, run `alpha.exe --reel-test <data-directory> M1010.PUZ` in a build directory. This samples the sequence and checks audio startup. It does not verify synchronization throughout. FIN texture cycles follow NiFlipTextures. Lighting, camera transitions and effect timing are reconstructions.
 
 During planning the objective appears with its recorded voice. Click the objective or press F1 to hide it. Press F1 again to replay it. Hover over a gadget or camera button for help. Missing descriptions use the language available on the disc.
+
+### Ogel subtitles and scripted cameras
+
+The local Russian dub can use `extracted_game/OGEL_RU.SUB`. Each Windows-1251 line contains a DDS filename, a start tick at 60 Hz relative to that recording and the caption, separated by spaces. A caption lasts until the next cue or the end of the clip. The transcript stays with the local game data and is excluded from Git. Speech plays without it.
+
+Run `alpha.exe --gl-audit <data-directory>` for a per-scene camera check. The audit samples 19 poses from the planning view to each PUZ mount, including static cuts where environment triangles block travel. It checks projection matrices and end directions. The paths are reconstructed from camera poses, and the checks do not cover every live actor route or prove clear framing in every shot.

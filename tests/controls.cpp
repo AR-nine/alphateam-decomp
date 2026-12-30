@@ -90,11 +90,21 @@ int main(){
     CHECK(parsed.shots.size()==4 && parsed.nearZ==20 && parsed.shots[0].tag=="fixed_pan");
     CHECK(parsed.shots[1].tag=="DOOR_CAM" && parsed.shots[1].fov==45 && parsed.shots[1].eye.y==5);
     CHECK(parsed.shots[2].tag=="TEEVEE_CAM" && parsed.shots[3].tag=="ABORT_CAM");
+    std::string tags="Camera;;1;2;3;0;0;0;1;60;S;Intelligent;ABORT;\nCamera;;1;2;3;0;0;0;1;60;S;Intelligent;x;\n";
+    Cameras aliases({reinterpret_cast<const uint8_t*>(tags.data()),uint32_t(tags.size())});
+    CHECK(aliases.shots[0].tag=="ABORT_CAM" && aliases.shots[1].tag=="Intelligent");
+    auto opposite=parsed.shots.front();
+    opposite.forward=opposite.forward*(-1);
+    auto mid=flight(parsed.shots.front(),opposite,.5f);
+    CHECK(std::abs(mid.forward.length()-1)<.0001f && std::abs(mid.forward.dot(opposite.forward))<.001f);
     World w{};
     std::string data="PUZVER 1\nT0011;a;-500;0;0;0;0;0;1;S;Solver;x;\nT0012;b;500;0;0;0;0;0;1;\n";
     CHECK(w.parse({reinterpret_cast<const uint8_t*>(data.data()),uint32_t(data.size())}));
     std::vector<Instance> items{Instance(w.actors[0]),Instance(w.actors[1])};
     Orbit cam(w,items);
+    cam.shell.push_back({{5,-10,-10},{0,30,0},{0,0,30}});
+    CHECK(!cam.clearPath({0,0,0},{40,0,0}) && cam.clearPath({0,0,0},{4,0,0}));
+    cam.shell.clear();
     {
         Orbit manual(w,items);
         manual.cameras.shots={{{100,10,240},{0,1,0},60,"",""},

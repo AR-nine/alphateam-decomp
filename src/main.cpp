@@ -263,6 +263,25 @@ int main(int argc,char** argv) try {
         engine::CameraDrag cameraDrag;
         engine::Orbit orbit(world,objects,toolbox.platforms(),&scene);
         engine::Menu menu(levels);
+        if(full){
+            const auto& bank=orbit.cameras;
+            unsigned scripted=0,cuts=0;
+            engine::Shot origin{orbit.eye(),orbit.forward(),orbit.fov,{},{}};
+            for(const auto& goal:bank.shots){
+                scripted+=!goal.tag.empty();
+                bool clear=orbit.clearPath(origin.eye,goal.eye);
+                cuts+=!clear;
+                for(int tick=0;tick<=18;++tick){
+                    auto sample=engine::flight(origin,goal,clear?tick/18.f:float(tick>0));
+                    auto matrix=engine::perspective(sample.eye,sample.forward,sample.fov,bank.nearZ,bank.farZ);
+                    for(float v:matrix) if(!std::isfinite(v)) return 3;
+                    if(std::abs(sample.forward.length()-1)>.001f) return 3;
+                    if(tick==18 && ((sample.eye-goal.eye).length()>.01f ||
+                       (sample.forward-goal.forward).length()>.002f)) return 3;
+                }
+            }
+            std::printf("camera audit %s shots=%zu scripted=%u cuts=%u\n",levelName,bank.shots.size(),scripted,cuts);
+        }
         if(hud) menu.layout=&hud->layout;
         std::string lastTitle,lastMusic;
         engine::Effects fx(resources.get("Etc.pac",levelName));
@@ -414,6 +433,9 @@ int main(int argc,char** argv) try {
                 }
                 auto clock=Clock::now();
                 unsigned prior=0;
+                const engine::Shot* previousCredit=nullptr;
+                const engine::Shot* currentCredit=nullptr;
+                bool glide=false;
                 for(reelTick=reel?std::min(75u,duration-1):0;reelTick<duration;){
                     auto input=host->poll();
                     if(input.quit) return false;
@@ -439,7 +461,21 @@ int main(int argc,char** argv) try {
                                 direction=engine::Vec{actor.x,actor.y,actor.z+35}-shot->eye;
                                 fov=std::clamp(14000.f/std::max(1.f,direction.length()),24.f,fov);
                             }
-                            director.shot=engine::perspective(shot->eye,direction,fov,orbit.cameras.nearZ,orbit.cameras.farZ);
+                            engine::Shot frame{shot->eye,direction.unit(),fov,{},{}};
+                            if(credits){
+                                if(currentCredit!=shot){
+                                    previousCredit=currentCredit;
+                                    currentCredit=shot;
+                                    glide=previousCredit && orbit.clearPath(previousCredit->eye,shot->eye);
+                                }
+                                if(glide) frame=engine::flight(*previousCredit,*shot,(reelTick%300)/40.f);
+                            }else if(dialog){
+                                // Keep the authored mount. Ease the lens toward the speaker.
+                                engine::Shot wide=frame;
+                                wide.fov=shot->fov;
+                                frame=engine::flight(wide,frame,reelTick/45.f);
+                            }
+                            director.shot=engine::perspective(frame.eye,frame.forward,frame.fov,orbit.cameras.nearZ,orbit.cameras.farZ);
                         }
                     }
                     drawScene();

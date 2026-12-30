@@ -19,6 +19,17 @@ struct Shot {
     float fov=60;
     std::string tag,binding;
 };
+// Interpolate the short arc even when the endpoints face opposite directions.
+inline Shot flight(const Shot& a,const Shot& b,float progress){
+    float t=std::clamp(progress,0.f,1.f);
+    t=t*t*(3-2*t);
+    auto pitch=[](Vec v){return std::atan2(v.z,std::hypot(v.x,v.y));};
+    float yaw=std::atan2(a.forward.x,a.forward.y);
+    yaw+=t*std::remainder(std::atan2(b.forward.x,b.forward.y)-yaw,6.2831853f);
+    float p=pitch(a.forward)*(1-t)+pitch(b.forward)*t;
+    return {a.eye*(1-t)+b.eye*t,{std::sin(yaw)*std::cos(p),std::cos(yaw)*std::cos(p),std::sin(p)},
+            a.fov+(b.fov-a.fov)*t,{},{}};
+}
 struct Cameras {
     std::vector<Shot> shots;
     float nearZ=10,farZ=10000;
@@ -50,6 +61,8 @@ struct Cameras {
                 else if(key.find("_CAM")!=key.npos) shot.tag=key;
                 else if(key=="Target" || key=="Actor") shot.binding=value;
             }
+            if(shot.tag=="ABORT") shot.tag="ABORT_CAM";
+            if(shot.tag=="x") shot.tag="Intelligent";
             shots.push_back(shot);
         }
     }
@@ -96,7 +109,7 @@ struct Orbit {
         return {std::sin(yaw)*c,std::cos(yaw)*c,-std::sin(pitch)};
     }
     // Sweep the focus-to-eye segment against the actual transformed FIN triangles.
-    Vec safe(Vec from,Vec to) const {
+    Vec safe(Vec from,Vec to,bool travel=false) const {
         auto ray=to-from;
         float limit=ray.length();
         auto d=ray.unit();
@@ -111,9 +124,16 @@ struct Orbit {
             float v=d.dot(q)/det;
             if(v<0 || u+v>1) continue;
             float hit=t.b.dot(q)/det;
+            if(travel){
+                if(hit>.01f && hit<limit-.01f) return from;
+                continue;
+            }
             if(hit>32 && hit<limit+12) limit=std::max(24.f,hit-12);
         }
         return from+d*limit;
+    }
+    bool clearPath(Vec a,Vec b) const {
+        return (safe(a,b,true)-b).length()<.01f;
     }
     std::vector<unsigned> presets;
     int current=0,initial=0;
@@ -141,7 +161,7 @@ struct Orbit {
         auto& s=cameras.shots[presets[current]];
         setView(s.eye,s.forward,s.fov);
         // Cut instead of travelling through a wall between camera mounts.
-        transition=(safe(previousEye,s.eye)-s.eye).length()<.1f?16:0;
+        transition=clearPath(previousEye,s.eye)?16:0;
     }
     void slide(Vec offset){
         float length=offset.length();
