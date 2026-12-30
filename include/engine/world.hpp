@@ -3,7 +3,8 @@
 namespace engine {
 using hal::Bytes;
 struct Actor {
-    Bytes kind,name,tag,target,ends[2],driver;
+    Bytes kind,name,tag,target,ends[2],driver,route;
+    unsigned parent;
     unsigned required,received;
     bool solver,on,mobile,stored,negative;
     int x,y,z;
@@ -13,7 +14,15 @@ struct Actor {
     uint32_t age;
 };
 struct World {
+    struct Link {
+        unsigned path[12],size,progress,delay;
+        int speed;
+        bool rope,belt,initial;
+    };
+    Link links[128];
+    unsigned linkCount;
     Actor actors[512];
+    void wire(const World&);
     uint32_t count,ticks;
     bool solved;
     bool parse(Bytes puz);

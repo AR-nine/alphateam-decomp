@@ -218,6 +218,7 @@ public:
                 auto key=event.key.keysym.sym;
                 if(key>=SDLK_1 && key<=SDLK_9) result.slot=key-SDLK_0;
                 if(key==SDLK_TAB) result.cycle=event.key.keysym.mod & KMOD_SHIFT?-1:1;
+                if(key==SDLK_p) result.reverse=true;
                 if(key==SDLK_q) result.rotate=true;
                 if(key==SDLK_e) result.put=true;
                 if(key==SDLK_DELETE || key==SDLK_BACKSPACE) result.remove=true;

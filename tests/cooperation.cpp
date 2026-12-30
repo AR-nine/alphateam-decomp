@@ -74,4 +74,35 @@ int main(){
     trap.run();
     for(int i=0;i<20;++i) trap.tick();
     CHECK(trap.state()==Phase::Blocked && !world.actors[2].active);
+    auto drive=load(
+        "U0045;switch;0;0;0;0;0;0;1;S;Tagname;start;\n"
+        "U0071;motor;100;0;0;0;0;0;1;\n"
+        "U0078;winch;200;0;0;0;0;0;1;\n"
+        "U0074;pulley;300;0;0;0;0;0;1;\n"
+        "U0067;load;400;0;0;0;0;0;1;\n"
+        "OG0015B;terminal;500;0;0;0;0;0;1;S;Activate;gate;\n"
+        "OG0051;exit;600;0;0;0;0;0;1;S;Goal;x;S;Tagname;gate;\n"
+        "CU0001;b;0;0;0;0;0;0;1;S;Actor1;load-BeltNode;S;Actor2;terminal-BeltNode;S;DriveActor;load;\n"
+        "CU0003;r;0;0;0;0;0;0;1;S;Act;winch-RopeConn1,pulley-RopeConn1,load-RopeConn2;\n"
+        "CU0001;a;0;0;0;0;0;0;1;S;Actor1;winch-BeltNode;S;Actor2;motor-BeltNode;S;DriveActor;motor;\n"
+        "CU0002;e;0;0;0;0;0;0;1;S;Actor1;switch-Out;S;Actor2;motor-In;S;DriveActor;switch;\n");
+    CHECK(world.linkCount==4 && world.links[1].size==3);
+    CHECK(drive.store(3) && world.signal("start"));
+    for(int i=0;i<30;++i) drive.tick();
+    CHECK(world.actors[2].active && !world.actors[4].active && !world.solved);
+    CHECK(drive.place(3,300,0,0) && drive.reverse(3));
+    CHECK(world.signal("start"));
+    for(int i=0;i<5;++i) drive.tick();
+    CHECK(world.actors[3].active && !world.actors[4].active);
+    for(int i=0;i<10;++i) drive.tick();
+    CHECK(world.solved && world.links[0].speed==-1);
+    drive.reset();
+    CHECK(!world.solved && world.links[1].progress==0);
+    auto nested=load(
+        "U0004;board;10;20;36;0;0;0;1;\n"
+        "\t:0:T0011;passenger;60;20;72;0;0;0;1;S;Solver;x;\n");
+    CHECK(nested.place(0,100,100,72));
+    nested.select(0);
+    CHECK(actors[1].x==100 && actors[1].y==50 && actors[1].z==108);
+    CHECK(nested.store(0) && !actors[1].visible);
 }

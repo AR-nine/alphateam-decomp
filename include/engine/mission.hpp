@@ -9,7 +9,7 @@ class Mission {
         unsigned id,node,target,steps=0,wait=0,travel=0;
         int heading;
         bool stopped=false,jump=false,waiting=false;
-        unsigned stalled=0,obstructed=0;
+        unsigned stalled=0,obstructed=0,carrier=512;
         float x=0,y=0,z=0,distance=0;
         unsigned duration=0;
         Walker(unsigned i,int dir):id(i),node(i),target(i),heading(dir){}
@@ -26,6 +26,7 @@ class Mission {
     void build();
     void advance(Walker&);
     void simulate();
+    void mechanisms();
     void explode(unsigned);
     std::vector<std::array<float,5>> beams;
     void aim(Walker&,unsigned);
@@ -39,6 +40,8 @@ public:
     bool editable(unsigned) const;
     const std::vector<unsigned>& inventory() const {return tools;}
     bool available(unsigned i) const;
+    bool reverse(unsigned);
+    bool negative(unsigned i) const {return i<world.count && world.actors[i].negative;}
     bool store(unsigned i);
     bool place(unsigned i,float x,float y,float z);
     bool consume(Cue);

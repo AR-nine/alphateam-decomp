@@ -16,7 +16,7 @@ struct IWindow {
     virtual void capture(const char* path)=0;
     virtual ~IWindow()=default;
 };
-struct Input { bool quit,activate,reset,click; int dx,dy,zoom; float x,y; int page,slot,cycle; bool remove,rotate,cancel,put; };
+struct Input { bool quit,activate,reset,click; int dx,dy,zoom; float x,y; int page,slot,cycle; bool remove,rotate,cancel,put,reverse; };
 struct IInput {
     virtual Input poll()=0;
     virtual ~IInput()=default;

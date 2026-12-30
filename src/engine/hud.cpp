@@ -63,7 +63,7 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
     text(16,637,14,cyan,"TOOLBOX   "+std::to_string(tools.size()));
     if(tools.size()>Toolbox::perPage && plan) text(145,636,12,gold,"NEXT");
     if(box.invalid) text(214,637,13,red,"NO SPACE   /   CHOOSE A FREE FLOOR TILE");
-    else if(plan) text(214,637,13,white,"TAB   SELECT      E   PLACE      Q   ROTATE      DEL   STORE      C   CANCEL");
+    else if(plan) text(214,637,13,white,"TAB   SELECT      E   PLACE      Q   ROTATE      P   FLIP      DEL   STORE      C   CANCEL");
     else text(214,637,13,muted,"PLAN LOCKED");
     text(954,637,13,gold,plan?"SPACE   START":"R   RESET");
     for(int i=box.first();i<std::min(int(tools.size()),box.first()+Toolbox::perPage);++i){
@@ -73,6 +73,7 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
         quad(panels,x,648,118,65,chosen?gold:0x203b52);
         quad(panels,x,648,118,3,chosen?white:item.visible?cyan:muted);
         text(x+8,676,13,chosen?ink:white,label(item.kind));
+        if(m.negative(tools[i])) text(x+94,700,12,chosen?ink:gold,"-");
         text(x+8,701,11,chosen?ink:muted,std::to_string(i+1)+"   "+(item.visible?"FIELD":"STORED"));
     }
     if(tools.empty()) text(16,690,15,muted,"NO MOVABLE GADGETS");

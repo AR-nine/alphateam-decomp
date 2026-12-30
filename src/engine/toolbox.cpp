@@ -56,6 +56,7 @@ void Toolbox::handle(const hal::Input& in,const Matrix& v){
     if(in.cycle && n) selected=selected<0?(in.cycle>0?0:n-1):(selected+n+in.cycle)%n;
     if(in.slot>0 && in.slot<=n) selected=in.slot-1;
     if(in.cycle || in.slot) invalid=false;
+    if(in.reverse && selected>=0) invalid=!mission.reverse(items[selected]);
     if(!in.click && !in.put && !in.remove && !in.rotate) return;
     invalid=false;
     if(in.y<=-.70555f && in.y>-.8f && in.click){
