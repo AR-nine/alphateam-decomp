@@ -1,0 +1,240 @@
+#include "engine/scene.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <stdexcept>
+#include <unordered_map>
+namespace engine {
+Matrix multiply(const Matrix& a,const Matrix& b){
+    Matrix result{};
+    for(int i=0;i<4;++i) for(int j=0;j<4;++j) for(int k=0;k<4;++k)
+        result[i+4*j]+=a[i+4*k]*b[k+4*j];
+    return result;
+}
+Matrix pose(float x,float y,float z,float angle,float a,float b,float c){
+    float len=std::sqrt(a*a+b*b+c*c);
+    if(len<1e-6f){angle=0;len=1;}
+    a/=len;b/=len;c/=len;
+    float co=std::cos(angle),s=std::sin(angle),t=1-co;
+    return {co+a*a*t,a*b*t+c*s,a*c*t-b*s,0,
+            a*b*t-c*s,co+b*b*t,b*c*t+a*s,0,
+            a*c*t+b*s,b*c*t-a*s,co+c*c*t,0,x,y,z,1};
+}
+Matrix camera(float x,float y,float zoom){
+    float w=zoom/980,h=w*1.6f;
+    return {w,0,0,0, 0,h*.78f,.625f/1750,0, 0,h*.625f,-.78f/1750,0,x,y,-.64f,1};
+}
+namespace {
+struct Reader {
+    Bytes data;
+    const uint8_t* at(size_t i,size_t n) const {
+        if(i>data.size || n>data.size-i) throw std::runtime_error("FIN bounds");
+        return data.data+i;
+    }
+    unsigned u(size_t i) const {return hal::word(at(i,4));}
+    unsigned half(size_t i) const {auto p=at(i,2);return p[0]+256u*p[1];}
+    float f(size_t i) const {
+        auto bits=u(i);
+        float v;
+        std::memcpy(&v,&bits,4);
+        if(!std::isfinite(v)) throw std::runtime_error("Invalid FIN float");
+        return v;
+    }
+    std::string str(size_t i,size_t n) const {
+        return std::string(reinterpret_cast<const char*>(at(i,n)),n);
+    }
+};
+struct Node {
+    size_t start;
+    std::string type;
+    unsigned parent=0;
+    bool low=false;
+};
+struct Surface {
+    std::string base,light;
+    float r=1,g=1,b=1,a=1;
+};
+struct Graph {
+    Reader r;
+    std::unordered_map<unsigned,Node> nodes;
+    std::vector<unsigned> meshes;
+    std::unordered_map<unsigned,std::string> images;
+    std::map<unsigned,std::string> refs;
+    static bool shape(const std::string& k){
+        return k=="NiTriShape" || k=="Ni3dsSkin" || k=="NiEnvMappedTriShape";
+    }
+    static bool group(const std::string& k){
+        return k=="NiNode" || k=="NiLODNode" || k=="NiBillboardNode" ||
+               k=="Ni3dsAnimationNode" || k=="Ni3dsBone" || k=="DDUnit" || k=="DDEnv";
+    }
+    explicit Graph(Bytes b):r{b}{
+        if(!b || r.str(0,11)!="Dweezil 23\n" || r.str(b.size-11,11)!="End Of File")
+            throw std::runtime_error("Unknown FIN version");
+        for(size_t i=11;i+12<=b.size;++i){
+            if(b.data[i]<4 || b.data[i]>32 || b.data[i+1] ||
+               (b.data[i+4]!='N' && b.data[i+4]!='D')) continue;
+            unsigned len=r.u(i);
+            if(len>32 || i+len+8>b.size) continue;
+            std::string k=r.str(i+4,len);
+            if(!shape(k) && !group(k) && k!="NiImage" && k!="NiTextureProperty" &&
+               k!="NiMultiTextureProperty" && k!="NiMaterialProperty") continue;
+            size_t j=i+4+len;
+            unsigned id=r.u(j);
+            nodes.emplace(id,Node{j,k});
+            if(shape(k)) meshes.push_back(id);
+            if(k=="NiImage" && *r.at(j+12,1)){
+                auto name=r.str(j+17,r.u(j+13));
+                for(char& c:name) if(c>='a' && c<='z') c-=32;
+                images[id]=name;
+            }
+        }
+        for(auto& entry:nodes){
+            auto& n=entry.second;
+            auto j=n.start;
+            if(group(n.type)){
+                size_t pos=j+77+r.u(j+4);
+                size_t tail=pos+12+4ull*r.u(pos);
+                // A non-null collision bound precedes the child array.
+                if(r.u(tail-4)){
+                    size_t stop=std::min<size_t>(b.size-13,tail+8192);
+                    while(tail<stop && !(r.u(tail)==2 && !r.u(tail+4) && *r.at(tail+8,1)==1)) ++tail;
+                    if(tail>=stop) continue;
+                }
+                unsigned count=r.u(tail+9);
+                if(count>4096) throw std::runtime_error("Invalid FIN child count");
+                for(unsigned i=0;i<count;++i){
+                    auto child=nodes.find(r.u(tail+13+4*i));
+                    if(child==nodes.end()) continue;
+                    child->second.parent=entry.first;
+                    child->second.low=n.type=="NiLODNode" && i!=0;
+                }
+            } else if(n.type=="NiTextureProperty" || n.type=="NiMultiTextureProperty"){
+                // Animated texture lists begin with the initial frame.
+                size_t off=n.type=="NiMultiTextureProperty"?17:21;
+                size_t limit=r.u(j+8)?std::min<size_t>(j+256,b.size-4):j+off+1;
+                for(size_t k=j+off;k<limit;++k){
+                    auto image=images.find(r.u(k));
+                    if(image!=images.end()){refs[entry.first]=image->second;break;}
+                }
+            }
+        }
+    }
+    Matrix local(size_t p) const {
+        Matrix m=pose(r.f(p),r.f(p+4),r.f(p+8));
+        float scale=r.f(p+48);
+        for(int i=0;i<3;++i) for(int j=0;j<3;++j) m[i+4*j]=scale*r.f(p+12+4*(i*3+j));
+        return m;
+    }
+    void material(Surface& s,unsigned id) const {
+        auto found=nodes.find(id);
+        if(found==nodes.end()) return;
+        auto& node=found->second;
+        auto p=node.start;
+        auto texture=refs.find(id);
+        if(texture!=refs.end()){
+            if(node.type=="NiMultiTextureProperty") s.light=texture->second;
+            else s.base=texture->second;
+        } else if(node.type=="NiMaterialProperty" && !r.u(p+8)){
+            s.r=r.f(p+25);s.g=r.f(p+29);s.b=r.f(p+33);s.a=r.f(p+65);
+        }
+    }
+    void append(Model& model,unsigned id) const {
+        std::vector<const Node*> chain;
+        while(id){
+            if(chain.size()>96) throw std::runtime_error("Cyclic FIN scene");
+            auto& node=nodes.at(id);
+            if(node.low) return;
+            chain.push_back(&node);
+            id=node.parent;
+        }
+        Matrix m=pose();
+        Surface s;
+        size_t a=0;
+        for(auto it=chain.rbegin();it!=chain.rend();++it){
+            auto j=(*it)->start;
+            auto origin=j+13+r.u(j+4);
+            m=multiply(m,local(origin));
+            size_t props=origin+64;
+            auto count=r.u(props);
+            if(count>256) throw std::runtime_error("Invalid FIN properties");
+            for(unsigned k=0;k<count;++k) material(s,r.u(props+4+k*4));
+            a=props+12+4*count;
+        }
+        unsigned v=r.half(a);
+        size_t xyz=a+6,norm=xyz+12*v+4;
+        bool normals=r.u(norm-4)!=0;
+        size_t z=norm+(normals?12*v:0)+16;
+        unsigned faces=r.half(z),uv=r.half(z+2);
+        if(!faces || !v || uv>2) throw std::runtime_error("Invalid FIN mesh");
+        size_t coords=z+8, colors=coords+uv*12*v+4;
+        bool hasColor=r.u(colors-4)!=0;
+        size_t planes=colors+(hasColor?16*v:0)+4;
+        size_t indices=planes+(r.u(planes-4)?16*faces:0);
+        r.at(indices,6*faces);
+        if(!uv) s.base.clear();
+        if(uv<2) s.light.clear();
+        auto& out=model.batches[{s.base,s.light}].vertices;
+        std::vector<Vertex> vertices(v);
+        for(unsigned i=0;i<v;++i){
+            auto transform=[&](size_t offset,int row,bool point){
+                return m[row]*r.f(offset)+m[4+row]*r.f(offset+4)+m[8+row]*r.f(offset+8)+(point?m[12+row]:0);
+            };
+            size_t p=xyz+i*12,q=norm+i*12,t=coords+i*12;
+            Vertex vert{transform(p,0,true),transform(p,1,true),transform(p,2,true),
+                        0,0,1,0,0,0,0,s.r,s.g,s.b,s.a};
+            if(normals){
+                vert.nx=transform(q,0,false);vert.ny=transform(q,1,false);vert.nz=transform(q,2,false);
+            }
+            if(uv){vert.u=r.f(t);vert.v=1-r.f(t+4);}
+            if(uv==2){vert.s=r.f(t+12*v);vert.t=1-r.f(t+12*v+4);}
+            if(hasColor){
+                auto c=colors+16*i;
+                vert.r*=r.f(c);vert.g*=r.f(c+4);vert.b*=r.f(c+8);vert.a*=r.f(c+12);
+            }
+            vertices[i]=vert;
+        }
+        for(unsigned i=0;i<3*faces;++i) out.push_back(vertices.at(r.half(indices+i*2)));
+        ++model.shapes;
+    }
+};
+}
+Model parseModel(Bytes b){
+    Graph graph(b);
+    Model model;
+    for(auto id:graph.meshes) graph.append(model,id);
+    if(!model.shapes) throw std::runtime_error("Empty FIN");
+    return model;
+}
+unsigned Scene::loadTexture(const std::string& name){
+    if(name.empty()) return 0;
+    auto known=textures.find(name);
+    if(known!=textures.end()) return known->second;
+    for(auto archive:{"Map.pac","LMap.pac","Etc.pac"}){
+        if(auto b=assets.get(archive,name.c_str())){
+            auto img=hal::decodeTga(b);
+            return textures[name]=renderer?renderer->texture(img):0;
+        }
+    }
+    throw std::runtime_error("Missing texture "+name);
+}
+void Scene::load(const std::string& name){
+    if(models.count(name)) return;
+    auto& model=models[name];
+    model=parseModel(assets.get("Fin.pac",(name+".FIN").c_str()));
+    size_t faces=0;
+    for(auto& [surface,batch]:model.batches){
+        batch.base=loadTexture(surface.first);
+        batch.light=loadTexture(surface.second);
+        faces+=batch.vertices.size()/3;
+        if(renderer) batch.mesh=renderer->geometry(batch.vertices);
+    }
+    std::printf("%s shapes=%u triangles=%zu materials=%zu\n",name.c_str(),model.shapes,faces,model.batches.size());
+}
+void Scene::draw(const std::string& name,const Matrix& model,float glow){
+    for(auto& entry:models.at(name).batches){
+        auto& b=entry.second;
+        renderer->draw(b.mesh,b.base,b.light,model,glow);
+    }
+}
+}

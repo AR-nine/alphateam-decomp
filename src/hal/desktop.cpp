@@ -6,6 +6,8 @@
 
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
+#include <SDL_opengl.h>
+#include <algorithm>
 #include <SDL_mixer.h>
 #if defined(_WIN32) && !defined(_WIN64)
 #define GL_CALL __stdcall
@@ -20,17 +22,21 @@ template<class R,class... Args> static auto proc(const char* name){
 }
 using U=unsigned;
 struct GL {
-    decltype(proc<void,U>("")) clear=proc<void,U>("glClear");
-    void (GL_CALL *draw)(U,int,int)=proc<void,U,int,int>("glDrawArrays");
-    void (GL_CALL *uniform)(int,float,float,float,float)=proc<void,int,float,float,float,float>("glUniform4f");
-    int location=-1,points=-1;
-    void (GL_CALL *pairs)(int,int,const float*)=proc<void,int,int,const float*>("glUniform2fv");
+    struct Buffer { U vao,vbo; int count; };
+    std::vector<Buffer> buffers;
+    std::vector<U> textures;
+    U program=0,white=0;
+    int camera,model,glow;
+    decltype(proc<void,U>("")) bindArray=proc<void,U>("glBindVertexArray");
+    PFNGLUNIFORMMATRIX4FVPROC matrix=proc<void,int,int,unsigned char,const float*>("glUniformMatrix4fv");
+    PFNGLUNIFORM1FPROC scalar=proc<void,int,float>("glUniform1f");
+    decltype(proc<void,U>("")) active=proc<void,U>("glActiveTexture");
     U shader(U type,const char* src){
         U id=proc<U,U>("glCreateShader")(type);
         proc<void,U,int,const char* const*,const int*>("glShaderSource")(id,1,&src,nullptr);
         proc<void,U>("glCompileShader")(id);
         int ok=0;
-        proc<void,U,U,int*>("glGetShaderiv")(id,0x8B81,&ok);
+        proc<void,U,U,int*>("glGetShaderiv")(id,GL_COMPILE_STATUS,&ok);
         if(!ok){
             char log[1024]{};
             proc<void,U,int,int*,char*>("glGetShaderInfoLog")(id,1024,nullptr,log);
@@ -38,51 +44,111 @@ struct GL {
         }
         return id;
     }
-    explicit GL(Bytes image){
-        if(image.size<18+32*32*3 || image.data[0] || image.data[1] || image.data[2]!=2 ||
-           word(image.data+12)!=0x00200020 || image.data[16]!=24)
-            throw std::runtime_error("Expected 32x32 BGR TGA");
-        U vao=0,texture=0;
-        proc<void,int,U*>("glGenVertexArrays")(1,&vao);
-        proc<void,U>("glBindVertexArray")(vao);
-        proc<void,int,U*>("glGenTextures")(1,&texture);
-        proc<void,U,U>("glBindTexture")(0x0DE1,texture);
-        proc<void,U,U,int>("glTexParameteri")(0x0DE1,0x2801,0x2601);
-        proc<void,U,int,int,int,int,int,U,U,const void*>("glTexImage2D")(
-            0x0DE1,0,0x8051,32,32,0,0x80E0,0x1401,image.data+18);
+    GL(){
         const char* vert=R"(#version 330 core
-uniform vec4 pose;
-uniform vec2 points[3];
-out vec2 uv;
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec2 texCoord;
+layout(location=3) in vec2 lmCoord;
+layout(location=4) in vec4 tint;
+uniform mat4 camera,model;
+out vec2 uv,lm;
+out vec4 shade;
 void main(){
-    if(pose.w<0.0){ uv=vec2(0); gl_Position=vec4(points[gl_VertexID],0,1); return; }
-    uv=vec2(gl_VertexID&1,gl_VertexID>>1);
-    gl_Position=vec4(pose.xy+(uv-0.5)*vec2(0.07,0.1),0,1);
+    vec4 world=model*vec4(position,1);
+    gl_Position=camera*world;
+    vec3 n=normalize(mat3(transpose(inverse(model)))*normal);
+    float diffuse=max(dot(n,normalize(vec3(-0.4,-0.5,0.85))),0.0);
+    shade=vec4(tint.rgb*(0.58+0.58*diffuse),tint.a);
+    uv=texCoord;
+    lm=lmCoord;
 })";
         const char* frag=R"(#version 330 core
-uniform sampler2D tex;
-uniform vec4 pose;
-in vec2 uv;
+uniform sampler2D albedo,lightmap;
+uniform float glow;
+in vec2 uv,lm;
+in vec4 shade;
 out vec4 color;
 void main(){
-    if(pose.w<0.0){ color=vec4(0.14,0.27,0.34,1); return; }
-    vec4 s=texture(tex,uv);
-    if(s.a<0.5 || all(equal(s.rgb,vec3(1,0,1)))) discard;
-    vec3 tint=mix(vec3(0.68,0.84,1),vec3(1,0.58,0.14),pose.w);
-    color=vec4((0.4+s.rgb)*tint*pose.z,1);
+    vec4 s=texture(albedo,uv)*shade;
+    if(s.a<0.1) discard;
+    vec3 lit=s.rgb*(0.42+0.58*texture(lightmap,lm).rgb);
+    color=vec4(lit+glow*vec3(0.15,0.55,0.26),s.a);
 })";
-        U program=proc<U>("glCreateProgram")();
+        program=proc<U>("glCreateProgram")();
         auto attach=proc<void,U,U>("glAttachShader");
-        attach(program,shader(0x8B31,vert));
-        attach(program,shader(0x8B30,frag));
+        for(U id:{shader(GL_VERTEX_SHADER,vert),shader(GL_FRAGMENT_SHADER,frag)}){
+            attach(program,id);
+            proc<void,U>("glDeleteShader")(id);
+        }
         proc<void,U>("glLinkProgram")(program);
         int ok=0;
-        proc<void,U,U,int*>("glGetProgramiv")(program,0x8B82,&ok);
+        proc<void,U,U,int*>("glGetProgramiv")(program,GL_LINK_STATUS,&ok);
         if(!ok) throw std::runtime_error("GL link failed");
         proc<void,U>("glUseProgram")(program);
-        points=proc<int,U,const char*>("glGetUniformLocation")(program,"points[0]");
-        location=proc<int,U,const char*>("glGetUniformLocation")(program,"pose");
-        proc<void,float,float,float,float>("glClearColor")(0.03f,0.06f,0.10f,1.f);
+        auto location=proc<int,U,const char*>("glGetUniformLocation");
+        auto sampler=proc<void,int,int>("glUniform1i");
+        camera=location(program,"camera");
+        model=location(program,"model");
+        glow=location(program,"glow");
+        sampler(location(program,"albedo"),0);
+        sampler(location(program,"lightmap"),1);
+        white=texture({1,1,{255,255,255,255}});
+        glClearColor(.035f,.065f,.12f,1);
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LEQUAL);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    }
+    U texture(const Image& im){
+        U id;
+        glGenTextures(1,&id);
+        textures.push_back(id);
+        glBindTexture(GL_TEXTURE_2D,id);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,im.width,im.height,0,GL_RGBA,GL_UNSIGNED_BYTE,im.rgba.data());
+        proc<void,U>("glGenerateMipmap")(GL_TEXTURE_2D);
+        return id;
+    }
+    U geometry(const std::vector<Vertex>& v){
+        Buffer b{0,0,int(v.size())};
+        proc<void,int,U*>("glGenVertexArrays")(1,&b.vao);
+        bindArray(b.vao);
+        proc<void,int,U*>("glGenBuffers")(1,&b.vbo);
+        proc<void,U,U>("glBindBuffer")(GL_ARRAY_BUFFER,b.vbo);
+        proc<void,U,GLsizeiptr,const void*,U>("glBufferData")(GL_ARRAY_BUFFER,v.size()*sizeof(Vertex),v.data(),GL_STATIC_DRAW);
+        auto pointer=proc<void,U,int,U,unsigned char,int,const void*>("glVertexAttribPointer");
+        auto enable=proc<void,U>("glEnableVertexAttribArray");
+        size_t offset=0;
+        unsigned index=0;
+        static_assert(sizeof(Vertex)==14*sizeof(float));
+        for(int width:{3,3,2,2,4}){
+            enable(index);
+            pointer(index++,width,GL_FLOAT,GL_FALSE,sizeof(Vertex),reinterpret_cast<void*>(offset));
+            offset+=width*sizeof(float);
+        }
+        buffers.push_back(b);
+        return unsigned(buffers.size()-1);
+    }
+    void draw(U mesh,U base,U light,const Matrix& transform,float brightness){
+        const auto& b=buffers.at(mesh);
+        bindArray(b.vao);
+        matrix(model,1,GL_FALSE,transform.data());
+        scalar(glow,brightness);
+        active(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D,base?base:white);
+        active(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D,light?light:white);
+        glDrawArrays(GL_TRIANGLES,0,b.count);
+    }
+    ~GL(){
+        glDeleteTextures(int(textures.size()),textures.data());
+        for(auto& b:buffers){
+            proc<void,int,const U*>("glDeleteBuffers")(1,&b.vbo);
+            proc<void,int,const U*>("glDeleteVertexArrays")(1,&b.vao);
+        }
+        proc<void,U>("glDeleteProgram")(program);
     }
 };
 class Desktop final: public Host {
@@ -93,7 +159,7 @@ class Desktop final: public Host {
     Mix_Chunk* chunk=nullptr;
     bool sound=false;
 public:
-    void init(Bytes image,const char* levelName){
+    void init(const char* levelName){
         SDL_SetMainReady();
         if(SDL_Init(0x2020)) throw std::runtime_error(SDL_GetError());
         SDL_GL_SetAttribute(static_cast<SDL_GLattr>(17),3);
@@ -103,10 +169,11 @@ public:
         SDL_GL_SetAttribute(static_cast<SDL_GLattr>(20),2);
 #endif
         std::printf("SDL video ready\n");
-        window=SDL_CreateWindow((std::string("Alpha | ")+levelName+" | PUZ viewer").c_str(),0x2fff0000,0x2fff0000,960,672,6);
+        SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24);
+        window=SDL_CreateWindow((std::string("Alpha | ")+levelName+" | PUZ viewer").c_str(),0x2fff0000,0x2fff0000,1152,720,6);
         if(!window || !(context=SDL_GL_CreateContext(window))) throw std::runtime_error(SDL_GetError());
         std::printf("OpenGL %s\n",proc<const char*,U>("glGetString")(0x1F02));
-        gl=std::make_unique<GL>(image);
+        gl=std::make_unique<GL>();
         std::printf("Shaders ready\n");
         for(int i=0;i<SDL_NumJoysticks() && !pad;++i)
             if(SDL_IsGameController(i)) pad=SDL_GameControllerOpen(i);
@@ -120,6 +187,7 @@ public:
             Mix_CloseAudio();
         }
         if(pad) SDL_GameControllerClose(pad);
+        gl.reset();
         if(context) SDL_GL_DeleteContext(context);
         if(window) SDL_DestroyWindow(window);
         SDL_Quit();
@@ -150,21 +218,36 @@ public:
         chunk=Mix_QuickLoad_RAW(const_cast<uint8_t*>(b.data+18),b.size-18);
         return chunk && Mix_PlayChannelTimed(0,chunk,0,-1)>=0;
     }
-    void begin() override { gl->clear(0x4000); }
-    void triangle(const float* xy) override {
-        gl->uniform(gl->location,0,0,0,-1);
-        gl->pairs(gl->points,3,xy);
-        gl->draw(2,0,3);
+unsigned texture(const Image& image) override {return gl->texture(image);}
+    unsigned geometry(const std::vector<Vertex>& v) override {return gl->geometry(v);}
+    void begin(const Matrix& view) override {
+        glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        gl->matrix(gl->camera,1,GL_FALSE,view.data());
     }
-    void marker(float x,float y,float light,bool active) override {
-        gl->uniform(gl->location,x,y,light,active?1.f:0.f);
-        gl->draw(5,0,4);
+    void draw(U mesh,U base,U light,const Matrix& transform,float glow) override {
+        gl->draw(mesh,base,light,transform,glow);
     }
-    void present() override { SDL_GL_SwapWindow(window); }
+    void present() override {
+        if(auto error=glGetError()) throw std::runtime_error("OpenGL error "+std::to_string(error));
+        SDL_GL_SwapWindow(window);
+    }
+    void capture(const char* path) override {
+        int w,h;
+        SDL_GL_GetDrawableSize(window,&w,&h);
+        std::vector<uint8_t> pixels(w*h*4);
+        glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+        for(int y=0;y<h/2;++y)
+            std::swap_ranges(pixels.begin()+y*w*4,pixels.begin()+(y+1)*w*4,pixels.begin()+(h-1-y)*w*4);
+        auto surf=SDL_CreateRGBSurfaceWithFormatFrom(pixels.data(),w,h,32,w*4,SDL_PIXELFORMAT_RGBA32);
+        if(!surf) throw std::runtime_error(SDL_GetError());
+        int status=SDL_SaveBMP(surf,path);
+        SDL_FreeSurface(surf);
+        if(status) throw std::runtime_error(SDL_GetError());
+    }
 };
-std::unique_ptr<Host> desktop(Bytes image,const char* levelName){
+std::unique_ptr<Host> desktop(const char* levelName){
     auto app=std::make_unique<Desktop>();
-    app->init(image,levelName);
+    app->init(levelName);
     return app;
 }
 }

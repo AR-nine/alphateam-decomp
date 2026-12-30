@@ -4,7 +4,7 @@
 #include <cstdio>
 int main(){
     auto disk=hal::mount("extracted_game");
-    auto host=hal::desktop(hal::member(disk->read("Map.pac"),"160B.TGA"),"input test");
+    auto host=hal::desktop("input test");
     host->poll();
     SDL_Event event{};
     event.type=SDL_KEYDOWN;

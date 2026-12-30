@@ -1,4 +1,5 @@
-#include "engine/world.hpp"
+#include "engine/scene.hpp"
+#include <stdexcept>
 #include "engine/mesh.hpp"
 #include <array>
 #include <cstdio>
@@ -42,5 +43,16 @@ int main() {
     w.tick();
     CHECK(w.solved && w.ticks == 2);
     CHECK(w.parse(data) && !w.solved && !w.ticks);
+    std::array<uint8_t,26> tga{};
+    tga[2]=2; tga[12]=2; tga[14]=1; tga[16]=32;
+    tga[18]=255; tga[20]=255; tga[21]=255;
+    tga[22]=11; tga[23]=22; tga[24]=33; tga[25]=64;
+    auto image=hal::decodeTga({tga.data(),26});
+    CHECK(image.rgba[3]==0 && image.rgba[4]==33 && image.rgba[7]==64);
+    CHECK(hal::decodeTga({tga.data(),26},-1).rgba[3]==255);
+    bool truncated=false;
+    try { hal::decodeTga({tga.data(),25}); }
+    catch(const std::runtime_error&) { truncated=true; }
+    CHECK(truncated);
     return 0;
 }

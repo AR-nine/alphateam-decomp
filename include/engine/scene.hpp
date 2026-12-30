@@ -1,0 +1,33 @@
+#pragma once
+#include "hal/render.hpp"
+#include "engine/world.hpp"
+#include <map>
+#include <string>
+namespace engine {
+using hal::Matrix;
+using hal::Vertex;
+Matrix pose(float x=0,float y=0,float z=0,float angle=0,float ax=0,float ay=0,float az=1);
+Matrix multiply(const Matrix&,const Matrix&);
+Matrix camera(float x,float y,float zoom);
+struct Batch {
+    std::vector<Vertex> vertices;
+    unsigned mesh=0,base=0,light=0;
+};
+struct Model {
+    std::map<std::pair<std::string,std::string>,Batch> batches;
+    unsigned shapes=0;
+};
+Model parseModel(Bytes bytes);
+class Scene {
+    Resources assets;
+    hal::IRenderer* renderer;
+    std::map<std::string,unsigned> textures;
+    std::map<std::string,Model> models;
+    unsigned loadTexture(const std::string&);
+public:
+    Scene(Resources resources,hal::IRenderer* r):assets(resources),renderer(r){}
+    void load(const std::string&);
+    void draw(const std::string&,const Matrix&,float glow=0);
+    size_t textureCount() const {return textures.size();}
+};
+}

@@ -12,18 +12,13 @@ struct IFileSystem {
 };
 struct IWindow {
     virtual void present()=0;
+    virtual void capture(const char* path)=0;
     virtual ~IWindow()=default;
 };
 struct Input { bool quit, activate; int dx,dy; };
 struct IInput {
     virtual Input poll()=0;
     virtual ~IInput()=default;
-};
-struct IRenderer {
-    virtual void begin()=0;
-    virtual void triangle(const float* xy)=0;
-    virtual void marker(float x,float y,float brightness,bool active)=0;
-    virtual ~IRenderer()=default;
 };
 struct IAudio {
     virtual bool play(Bytes pcm)=0;
