@@ -129,7 +129,7 @@ int main(int argc,char** argv) try {
             host->begin(engine::camera(cx,cy,zoom));
             for(unsigned i=0;i<world.count;++i){
                 const auto& obj=objects[i];
-                if(obj.visible) scene.draw(obj.kind,obj.matrix(),world.actors[i].active?.7f:0);
+                if(obj.visible) scene.draw(obj.kind,obj.matrix(),world.actors[i].active?.7f:0,obj.playback);
             }
             if(smoke && world.ticks==1) host->capture("frame.bmp");
             if(smoke && world.ticks==270) host->capture("finish.bmp");

@@ -230,6 +230,12 @@ public:
     }
     unsigned texture(const Image& image) override {return gl->texture(image);}
     unsigned geometry(const std::vector<Vertex>& v) override {return gl->geometry(v);}
+    void update(unsigned index,const std::vector<Vertex>& vertices) override {
+        const auto& buffer=gl->buffers.at(index);
+        if(vertices.size()!=size_t(buffer.count)) throw std::runtime_error("Changed mesh topology");
+        proc<void,U,U>("glBindBuffer")(GL_ARRAY_BUFFER,buffer.vbo);
+        proc<void,U,GLsizeiptr,const void*,U>("glBufferData")(GL_ARRAY_BUFFER,vertices.size()*sizeof(Vertex),vertices.data(),GL_STREAM_DRAW);
+    }
     void begin(const Matrix& view) override {
         glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         gl->matrix(gl->camera,1,GL_FALSE,view.data());

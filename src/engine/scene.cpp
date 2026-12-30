@@ -1,5 +1,6 @@
 #include "engine/scene.hpp"
 #include <algorithm>
+#include <memory>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -135,7 +136,59 @@ struct Graph {
             }
         }
     }
+    std::map<size_t,Track> tracks;
+    std::map<Motion,std::pair<float,float>> clips;
+    float time=-1;
+    void readAnimation(){
+        std::string_view data(reinterpret_cast<const char*>(r.data.data),r.data.size);
+        for(auto [motion,name]:{std::pair{Motion::Run,"running"},std::pair{Motion::Press,"lever_pulla"}}){
+            auto at=data.find(name);
+            auto len=std::strlen(name);
+            if(at==data.npos || at<4 || r.u(at-4)!=len) continue;
+            clips[motion]={4800*r.f(at+len),4800*r.f(at+len+4)};
+        }
+        if(!clips.count(Motion::Run)) return;
+        // Match type-2 rotation and type-1 position arrays by local bind offset.
+        // The translation controller is excluded because the simulator owns root motion.
+        for(size_t i=data.find("running");i+96<data.size();++i){
+            if(data[i+4]!=2 || r.u(i+4)!=2 || r.u(i+8)!=0) continue;
+            unsigned n=r.u(i);
+            if(n<2 || n>10000) continue;
+            size_t p=i+8+64*n;
+            if(p+24>data.size() || r.u(p+4)!=1 || r.u(p+8)!=0) continue;
+            unsigned m=r.u(p);
+            if(!m || m>10000 || p+8+16*m>data.size()) continue;
+            size_t bind=0;
+            float best=.0001f;
+            for(auto& entry:nodes){
+                auto& node=entry.second;
+                if(node.type!="Ni3dsBone" && node.type!="Ni3dsAnimationNode") continue;
+                auto j=node.start;
+                if(r.str(j+8,r.u(j+4))=="translation") continue;
+                auto offset=j+13+r.u(j+4);
+                float error=0;
+                for(unsigned k=0;k<12;k+=4) error+=std::abs(r.f(offset+k)-r.f(p+12+k));
+                if(error<best){best=error;bind=offset;}
+            }
+            if(!bind) continue;
+            Track t;
+            for(size_t j=i+8;j<p;j+=64){
+                float a=r.f(j+4)*.5f,s=std::sin(a);
+                t.rotation.push_back({r.f(j),{std::cos(a),s*r.f(j+8),s*r.f(j+12),s*r.f(j+16)}});
+            }
+            for(size_t j=p+8;j<p+8+16*m;j+=16)
+                t.position.push_back({r.f(j),{r.f(j+4),r.f(j+8),r.f(j+12),0}});
+            auto ordered=[](const Key& a,const Key& b){return a.time<b.time;};
+            if(std::is_sorted(t.rotation.begin(),t.rotation.end(),ordered) &&
+               std::is_sorted(t.position.begin(),t.position.end(),ordered)) tracks.emplace(bind,std::move(t));
+            i=p+7+16*m;
+        }
+    }
     Matrix local(size_t p) const {
+        if(time>=0){
+            auto track=tracks.find(p);
+            if(track!=tracks.end()) return track->second.sample(time);
+        }
         Matrix m=pose(r.f(p),r.f(p+4),r.f(p+8));
         float scale=r.f(p+48);
         for(int i=0;i<3;++i) for(int j=0;j<3;++j) m[i+4*j]=scale*r.f(p+12+4*(i*3+j));
@@ -249,9 +302,20 @@ struct Graph {
 };
 }
 Model parseModel(Bytes b){
-    Graph graph(b);
+    auto graph=std::make_shared<Graph>(b);
     Model model;
-    for(auto id:graph.meshes) graph.append(model,id);
+    for(auto id:graph->meshes) graph->append(model,id);
+    graph->readAnimation();
+    if(!graph->tracks.empty()){
+        std::printf("animation tracks=%zu clips=%zu\n",graph->tracks.size(),graph->clips.size());
+        model.animate=[graph](Model& out,Playback playback){
+            auto clip=graph->clips.find(playback.motion);
+            graph->time=clip==graph->clips.end()?-1:playback.sample(clip->second.first,clip->second.second);
+            out.shapes=0;
+            for(auto& pair:out.batches) pair.second.vertices.clear();
+            for(auto id:graph->meshes) graph->append(out,id);
+        };
+    }
     if(!model.shapes) throw std::runtime_error("Empty FIN");
     return model;
 }
@@ -280,8 +344,14 @@ void Scene::load(const std::string& name){
     }
     std::printf("%s shapes=%u triangles=%zu materials=%zu\n",name.c_str(),model.shapes,faces,model.batches.size());
 }
-void Scene::draw(const std::string& name,const Matrix& model,float glow){
-    for(auto& entry:models.at(name).batches){
+void Scene::draw(const std::string& name,const Matrix& model,float glow,Playback playback){
+    auto& asset=models.at(name);
+    if(asset.animate && (asset.previous.motion!=playback.motion || asset.previous.tick!=playback.tick)){
+        asset.animate(asset,playback);
+        for(auto& entry:asset.batches) renderer->update(entry.second.mesh,entry.second.vertices);
+        asset.previous=playback;
+    }
+    for(auto& entry:asset.batches){
         if(entry.first.first=="CLOUDS2.TGA" || entry.first.first=="WINDOW.TGA") continue;
         auto& b=entry.second;
         renderer->draw(b.mesh,b.base,b.light,model,glow);

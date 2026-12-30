@@ -2,6 +2,8 @@
 #include "hal/render.hpp"
 #include "engine/world.hpp"
 #include <map>
+#include <functional>
+#include "animation.hpp"
 #include <string>
 namespace engine {
 using hal::Matrix;
@@ -11,6 +13,7 @@ struct Instance {
     std::string kind;
     float x,y,z,angle,ax,ay,az;
     bool visible;
+    Playback playback;
     explicit Instance(const Actor& actor);
     Matrix matrix() const {return pose(x,y,z,-angle,ax,ay,az);}
 };
@@ -23,6 +26,8 @@ struct Batch {
 struct Model {
     std::map<std::pair<std::string,std::string>,Batch> batches;
     unsigned shapes=0;
+    std::function<void(Model&,Playback)> animate;
+    Playback previous;
 };
 Model parseModel(Bytes bytes);
 class Scene {
@@ -34,7 +39,7 @@ class Scene {
 public:
     Scene(Resources resources,hal::IRenderer* r):assets(resources),renderer(r){}
     void load(const std::string&);
-    void draw(const std::string&,const Matrix&,float glow=0);
+    void draw(const std::string&,const Matrix&,float glow=0,Playback playback={});
     size_t textureCount() const {return textures.size();}
 };
 }

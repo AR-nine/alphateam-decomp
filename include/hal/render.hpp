@@ -15,6 +15,7 @@ Image decodeTga(Bytes bytes,int colorKey=0xff00ff);
 struct IRenderer {
     virtual unsigned texture(const Image&)=0;
     virtual unsigned geometry(const std::vector<Vertex>&)=0;
+    virtual void update(unsigned,const std::vector<Vertex>&)=0;
     virtual void begin(const Matrix& camera)=0;
     virtual void draw(unsigned mesh,unsigned texture,unsigned lightMap,
                       const Matrix& model,float glow)=0;

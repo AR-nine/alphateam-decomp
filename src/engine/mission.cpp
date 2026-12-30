@@ -150,6 +150,7 @@ void Mission::advance(Walker& w){
     auto& a=objects[w.id];
     auto& b=layout[w.target];
     if(w.wait){
+        a.playback={Motion::Press,15-w.wait};
         if(--w.wait==0){
             for(unsigned i=0;i<world.count;++i){
                 if(world.actors[i].goal && world.actors[i].active){
@@ -163,7 +164,11 @@ void Mission::advance(Walker& w){
     bool goal=world.actors[w.target].goal;
     if(goal && world.actors[w.target].age<29) return;
     float t=float(++w.travel)/w.duration;
-    a.angle=std::atan2(w.x-b.x,w.y-b.y);a.ax=a.ay=0;a.az=1;
+    a.playback={Motion::Run,world.ticks};
+    float desired=std::atan2(w.x-b.x,w.y-b.y);
+    float yaw=a.angle*a.az;
+    a.angle=yaw+std::clamp(std::remainder(desired-yaw,4*turn),-.27f,.27f);
+    a.ax=a.ay=0;a.az=1;
     a.x=w.x+(b.x-w.x)*t;a.y=w.y+(b.y-w.y)*t;
     a.z=w.z+(b.z-w.z)*t+(w.jump?480*t*(1-t):0);
     if(!w.jump && world.ticks%12==0) emit(Cue::Step);
@@ -184,7 +189,13 @@ void Mission::tick(){
     world.tick();
     for(unsigned i=0;i<world.count;++i){
         auto& a=world.actors[i];
-        if(editable(i)) objects[i].angle=layout[i].angle,objects[i].az=layout[i].az;
+        if(a.solver) objects[i].playback={};
+        if(editable(i) && layout[i].kind!="OG0004"){
+            auto& o=objects[i];
+            float yaw=o.angle*o.az;
+            o.angle=yaw+std::clamp(std::remainder(layout[i].angle*layout[i].az-yaw,4*turn),-.16f,.16f);
+            o.ax=o.ay=0;o.az=1;
+        }
         if(!a.active) continue;
         if(!a.age && emitter(layout[i].kind)) laser(i);
         if(a.goal){
