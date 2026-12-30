@@ -45,10 +45,21 @@ public:
         for(int i=0;i<ButtonCount;++i)
             if((mapped?int(codes[i]):map.buttons[i])==button) it->second.taps|=1u<<i;
     }
-    Pad sample(){
+    int deadzone() const {return map.dead;}
+    Pad sample(std::vector<DeviceState>& states){
+        const auto native=states.size();
+        size_t xbox=0;
+        for(auto& state:states) xbox+=state.name.find("XInput")==0;
+        size_t legacy=native-xbox;
         Pad out;
         for(auto& entry:devices){
             auto& d=entry.second;
+            auto type=d.mapped?SDL_GameControllerGetType(d.mapped):SDL_CONTROLLER_TYPE_UNKNOWN;
+            bool virtualDevice=SDL_JoystickGetVendor(d.raw)==0 && SDL_JoystickGetProduct(d.raw)==0;
+            if(!virtualDevice && xbox && (type==SDL_CONTROLLER_TYPE_XBOX360 || type==SDL_CONTROLLER_TYPE_XBOXONE)){
+                --xbox;d.taps=0;continue;
+            }
+            if(!virtualDevice && legacy && !d.mapped){--legacy;d.taps=0;continue;}
             auto read=[&](int i){
                 int j=map.axes[i];
                 int value=d.mapped?SDL_GameControllerGetAxis(d.mapped,SDL_GameControllerAxis(i)):
@@ -73,6 +84,9 @@ public:
                 if(hat&SDL_HAT_LEFT) mask|=1u<<Left;
                 if(hat&SDL_HAT_RIGHT) mask|=1u<<Right;
             }
+            Pad state{read(0),read(1),read(2),read(3),std::max(0.f,read(4)),std::max(0.f,read(5))};
+            state.down=mask;
+            states.push_back({std::string(d.mapped?"SDL Controller #":"SDL Joystick #")+std::to_string(entry.first),state});
             out.down|=mask;
             out.pressed|=d.taps | (mask & ~d.previous);
             d.taps=0;

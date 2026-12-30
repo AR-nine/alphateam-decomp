@@ -7,6 +7,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 #include "controllers.hpp"
+#include "native.hpp"
 #include <SDL_opengl.h>
 #include <algorithm>
 #include <map>
@@ -192,6 +193,18 @@ void main(){
 class Desktop final: public Host {
     SDL_Window* window=nullptr;
     Controllers controllers;
+    NativePads native;
+    PadBridge bridge;
+    std::vector<DeviceState> samples;
+    const std::vector<DeviceState>& devices() const override {return samples;}
+    void rescan() override {
+        controllers.clear();
+        std::printf("SDL joysticks %d\n",SDL_NumJoysticks());
+        for(int i=0;i<SDL_NumJoysticks();++i) controllers.add(i);
+        native.scan();
+        samples.clear();native.poll(samples,controllers.deadzone());controllers.sample(samples);
+        for(auto& device:samples) std::printf("Input route: %s\n",device.name.c_str());
+    }
     bool usingPad=false;
     void* context=nullptr;
     std::unique_ptr<GL> gl;
@@ -226,7 +239,7 @@ public:
         std::printf("OpenGL %s\n",proc<const char*,U>("glGetString")(0x1F02));
         gl=std::make_unique<GL>();
         std::printf("Shaders ready\n");
-        for(int i=0;i<SDL_NumJoysticks();++i) controllers.add(i);
+        rescan();
         sound=SDL_Init(0x10)==0 && Mix_OpenAudio(22050,0x8010,2,512)==0;
         if(sound){Mix_ReserveChannels(1);Mix_Volume(0,32);}
         std::printf("Mixer %s\n",sound?"ready":SDL_GetError());
@@ -338,7 +351,11 @@ public:
         result.dx=(k[SDL_SCANCODE_LEFT]||k[SDL_SCANCODE_A])-(k[SDL_SCANCODE_RIGHT]||k[SDL_SCANCODE_D]);
         result.dy=(k[SDL_SCANCODE_DOWN]||k[SDL_SCANCODE_S])-(k[SDL_SCANCODE_UP]||k[SDL_SCANCODE_W]);
         result.held=(k[SDL_SCANCODE_E]||k[SDL_SCANCODE_PERIOD])-(k[SDL_SCANCODE_Q]||k[SDL_SCANCODE_COMMA]);
-        result.pad=controllers.sample();
+        samples.clear();
+        native.poll(samples,controllers.deadzone());
+        auto sdl=controllers.sample(samples);
+        result.pad=bridge.merge(samples,sdl.pressed);
+        if(result.pad.hit(South) || result.pad.hit(Start)) native.rumble();
         if(desktopInput) usingPad=false;
         else if(result.pad.active()) usingPad=true;
         result.usingPad=usingPad;
