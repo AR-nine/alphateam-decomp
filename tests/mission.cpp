@@ -216,6 +216,11 @@ int main(int argc,char** argv){
             CHECK(checked);
         }
         scene.load("E1010");
+        scene.load("U0179");
+        auto& chevron=scene.model("U0179")->flips.at("CHEV00.TGA");
+        CHECK(chevron.names.size()==7 && chevron.names[4]==chevron.names[6]);
+        CHECK(chevron.index(0)==0 && chevron.index(32)==1 && chevron.index(224)==0);
+        CHECK(scene.model("E1010")->flips.at("FIR00.TGA").names.size()==6);
         {
             auto stock=std::make_unique<engine::World>();
             CHECK(stock->parse(hal::member(disk->read("Etc.pac"),"M1010.PUZ")));

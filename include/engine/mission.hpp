@@ -72,10 +72,13 @@ class Mission {
     void aim(Walker&,unsigned);
     struct Impact {unsigned target,remaining;};
     std::vector<Impact> impacts;
+    struct Burst {float x,y,z;unsigned tick;};
+    std::vector<Burst> bursts;
     void launch(unsigned);
     void laser(unsigned);
 public:
     Mission(World&,std::vector<Instance>&,const Scene* geometry=nullptr);
+    const auto& explosions() const {return bursts;}
     const auto& rays() const {return beams;}
     Phase state() const {return phase;}
     unsigned panelIndex() const;

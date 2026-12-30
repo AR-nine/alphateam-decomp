@@ -6,6 +6,8 @@ struct Effects {
     hal::Atmosphere air;
     std::vector<Vertex> triangles;
     unsigned blue=0;
+    std::map<std::string,unsigned> sprites;
+    void render(hal::IRenderer&,Resources,const Matrix&,const Mission&);
     std::vector<Vertex> coronas;
     explicit Effects(Bytes);
     void tvLamp(const Matrix&,const Matrix&,const Model&);

@@ -328,7 +328,7 @@ Instance Mission::displayed(unsigned id) const {
 void Mission::reset(){
     phase=Phase::Planning;
     walkers.clear();falls.clear();collisions.clear();shocks.clear();
-    beams.clear();impacts.clear();bombs.clear();
+    bursts.clear();beams.clear();impacts.clear();bombs.clear();
     events=0;remote.fill(false);operatorId.fill(512);
     objects=layout;
     world.solved=false;
@@ -982,6 +982,7 @@ void Mission::advance(Walker& w){
 void Mission::explode(unsigned index){
     emit(Cue::Explode);
     const auto& center=objects[index];
+    bursts.push_back({center.x,center.y,center.z+42,world.ticks});
     for(unsigned i=0;i<world.count;++i){
         auto& b=objects[i];
         if(!breakable(b.kind) || std::abs(b.z-center.z)>100 || std::hypot(b.x-center.x,b.y-center.y)>155) continue;
@@ -1182,6 +1183,9 @@ void Mission::simulate(){
     if(!moving && phase==Phase::Running){phase=Phase::Blocked;emit(Cue::Fail);}
 }
 void Mission::tick(){
+    bursts.erase(std::remove_if(bursts.begin(),bursts.end(),[&](const Burst& b){
+        return world.ticks-b.tick>=48;
+    }),bursts.end());
     for(auto& impact:impacts){
         if(impact.remaining && !--impact.remaining){
             if(breakable(layout[impact.target].kind)) explode(impact.target);

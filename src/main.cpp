@@ -334,6 +334,7 @@ int main(int argc,char** argv) try {
             }
             if(enhanced){
                 host->effects(fx.triangles);
+                fx.render(*host,resources,view,*mission);
                 if(!fx.coronas.empty()) host->sprites(fx.blue,fx.coronas);
             }
             if(cinematic) return;

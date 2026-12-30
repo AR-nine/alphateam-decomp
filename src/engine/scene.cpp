@@ -121,7 +121,7 @@ struct Graph {
             if(len>32 || i+len+8>b.size) continue;
             std::string k=r.str(i+4,len);
             if(!shape(k) && !group(k) && k!="NiImage" && k!="NiTextureProperty" &&
-               k!="NiMultiTextureProperty" && k!="NiMaterialProperty") continue;
+               k!="NiMultiTextureProperty" && k!="NiFlipTextures" && k!="NiMaterialProperty") continue;
             size_t j=i+4+len;
             unsigned id=r.u(j);
             nodes.emplace(id,Node{j,k});
@@ -417,6 +417,29 @@ Model parseModel(Bytes b){
     Model model;
     model.floors=std::move(graph->floors);
     for(auto id:graph->meshes) graph->append(model,id);
+    // The image array belongs to the target property. Preserve repeats,
+    // gaps in numbered files and the phase of each FIN controller.
+    for(auto& entry:graph->nodes){
+        if(entry.second.type!="NiFlipTextures") continue;
+        auto i=entry.second.start;
+        auto target=graph->nodes.find(graph->r.u(i+28));
+        if(target==graph->nodes.end() || target->second.type!="NiTextureProperty") continue;
+        auto j=target->second.start;
+        size_t first=j+(graph->r.u(j+8)?57:21);
+        auto count=graph->r.u(first-4);
+        if(count<2 || count>128 || first+count*4>b.size) continue;
+        Flip flip{graph->r.f(i+16),graph->r.f(i+20),graph->r.f(i+24),{}};
+        if(flip.period<=0 || std::abs(flip.speed)>100) continue;
+        for(unsigned k=0;k<count;++k){
+            auto image=graph->images.find(graph->r.u(first+4*k));
+            if(image==graph->images.end()) break;
+            flip.names.push_back(image->second);
+        }
+        if(flip.names.size()==count){
+            auto name=flip.names.front();
+            model.flips.emplace(name,std::move(flip));
+        }
+    }
     graph->readAnimation();
     if(!graph->tracks.empty()){
         auto duration=[&](Motion motion){
@@ -485,12 +508,10 @@ void Scene::load(const std::string& name){
     size_t faces=0;
     for(auto& [surface,batch]:model.batches){
         batch.base=loadTexture(surface.first);
-        if(surface.first=="CHEV00.TGA" && renderer){
-            for(unsigned i=1;i<=4;++i){
-                auto name="CHEV0"+std::to_string(i)+".TGA";
+        auto anim=model.flips.find(surface.first);
+        if(anim!=model.flips.end() && renderer)
+            for(auto& name:anim->second.names)
                 if(assets.get("Map.pac",name.c_str())) loadTexture(name);
-            }
-        }
         batch.light=loadTexture(surface.second);
         faces+=batch.vertices.size()/3;
         if(renderer) batch.mesh=renderer->geometry(batch.vertices);
@@ -516,13 +537,18 @@ void Scene::draw(const std::string& name,const Matrix& model,float glow,Playback
         // The training FINs embed a star shell around the playfield.
         // Its camera-facing hemisphere is closer than every playable mesh.
         bool sky=tex=="STARFIELD.TGA" || tex=="CYGNUSLOOP.TGA";
-        int mode=leaves?5:sky?4:tex.find("LAVA")!=tex.npos?2:tex.find("WATER")!=tex.npos?1:
+        bool emissive=tex.rfind("FIR0",0)==0 || tex.rfind("GRILL_GLOW",0)==0 ||
+            tex.rfind("CHEV",0)==0 || tex.rfind("CRN0",0)==0 || tex=="LIGHTON.TGA";
+        int mode=leaves?5:sky?4:emissive?6:entry.second.hazard==Motion::Magma?2:
+            entry.second.hazard==Motion::Water?1:
             (tex=="CLOUDS2.TGA" || tex=="WINDOW.TGA")?3:0;
         if(mode) renderer->surface(mode);
         auto& b=entry.second;
         auto base=b.base;
-        if(tex=="CHEV00.TGA"){
-            auto it=textures.find("CHEV0"+std::to_string(1+(frame/6)%4)+".TGA");
+        auto anim=asset.flips.find(tex);
+        if(anim!=asset.flips.end()){
+            auto& flip=anim->second;
+            auto it=textures.find(flip.names[flip.index(frame)]);
             if(it!=textures.end()) base=it->second;
         }
         renderer->draw(b.mesh,base,b.light,model,hover>=0 && b.action==hover?1.f:glow);

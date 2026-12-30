@@ -17,10 +17,15 @@ Effects::Effects(Bytes b){
 void Effects::update(const Mission& m,const Toolbox& box,const std::vector<Instance>& items,const Scene& scene){
     triangles.clear();coronas.clear();
     air.lights.fill(0);
+    for(int k=0;k<3;++k) air.fill[k]=.61f+.20f*air.fog[k]+.06f*air.sky[k];
+    air.fill[3]=.52f;
     int n=0;
     float t=air.time=m.data().ticks/60.f;
-    auto light=[&](float x,float y,float z,float intensity){
+    auto light=[&](float x,float y,float z,float intensity,unsigned rgb=0xff7825){
         if(n==32) return;
+        air.colors[n]=((rgb>>16)&255)/255.f;
+        air.colors[n+1]=((rgb>>8)&255)/255.f;
+        air.colors[n+2]=(rgb&255)/255.f;
         for(float f:{x,y,z,intensity}) air.lights[n++]=f;
     };
     auto vertex=[&](float x,float y,float z,unsigned c,float a){
@@ -35,13 +40,17 @@ void Effects::update(const Mission& m,const Toolbox& box,const std::vector<Insta
             }
         }
     };
+    for(auto& burst:m.explosions()){
+        float age=(m.data().ticks-burst.tick)/48.f;
+        light(burst.x,burst.y,burst.z,1.8f*(1-age));
+    }
     for(auto& r:m.rays()){
         float z=r[4]+48;
         for(int k:{0,1,3,3,2,0}){
             int p=(k&1)*2;
             vertex(r[p],r[p+1],z+(k<2?-4:4),0xff3820,.95f);
         }
-        light(r[2],r[3],z,.95f);
+        light(r[2],r[3],z,.95f,0xff2412);
         disc(r[2],r[3],z,32,0xff5623,1,true);
     }
     if(box.selected>=0 && box.hint==1 && m.state()==Phase::Planning)
@@ -67,6 +76,9 @@ void Effects::update(const Mission& m,const Toolbox& box,const std::vector<Insta
             }
             continue;
         }
+        if(o.kind=="T0001") light(o.x,o.y,o.z+34,.28f,0x34dbff);
+        if(m.data().actors[i].active && (o.kind=="U0204" || o.kind=="U0198" || o.kind=="OG0033"))
+            light(o.x,o.y,o.z+48,.4f+.08f*std::sin(t*6),0x539fff);
         bool agent=o.kind[0]=='T';
         auto visual=m.displayed(i);
         auto motion=visual.playback.motion;
@@ -92,6 +104,35 @@ void Effects::update(const Mission& m,const Toolbox& box,const std::vector<Insta
             float pulse=std::max(0.f,1-actor.age/45.f);
             light(o.x,o.y,o.z+40,.045f+.11f*pulse);
         }
+    }
+}
+void Effects::render(hal::IRenderer& renderer,Resources assets,const Matrix& view,const Mission& m){
+    if(!particles) return;
+    auto sprite=[&](std::string key,float x,float y,float z,float size){
+        auto it=sprites.find(key);
+        if(it==sprites.end()){
+            auto b=assets.get("Map.pac",key.c_str());
+            unsigned id=b?renderer.texture(hal::decodeTga(b)):0;
+            it=sprites.emplace(key,id).first;
+        }
+        if(!it->second) return;
+        std::vector<Vertex> quad;
+        float rx=size/std::max(.001f,std::hypot(view[0],view[4],view[8]));
+        float ry=size/std::max(.001f,std::hypot(view[1],view[5],view[9]));
+        for(int k:{0,1,3,3,2,0}){
+            float u=k&1,v=k>>1;
+            auto offset=[&](int i){return view[i]*rx*(2*u-1)+view[i+1]*ry*(1-2*v)-view[i+3]*6;};
+            quad.push_back({x+offset(0),y+offset(4),z+offset(8),0,0,1,u,v,0,0,1,1,1,1});
+        }
+        renderer.sprites(it->second,quad);
+    };
+    for(auto& burst:m.explosions()){
+        unsigned frame=(m.data().ticks-burst.tick)/3;
+        if(frame<16) sprite("EXPLODE"+std::to_string(10000+frame).substr(1)+".TGA",burst.x,burst.y,burst.z,85);
+    }
+    for(auto& ray:m.rays()){
+        sprite("LASERBALL_0"+std::to_string(1+m.data().ticks/4%6)+".TGA",ray[0],ray[1],ray[4]+48,34);
+        sprite("LAZERFLARE.TGA",ray[2],ray[3],ray[4]+48,43);
     }
 }
 void Effects::tvLamp(const Matrix& view,const Matrix& model,const Model& tv){

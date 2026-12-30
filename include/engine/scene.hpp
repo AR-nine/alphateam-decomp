@@ -50,7 +50,18 @@ struct Platform {
         return a>=-width && a<=width && b>=-depth && b<=depth;
     }
 };
+struct Flip {
+    float speed=1,offset=0,period=0;
+    std::vector<std::string> names;
+    unsigned index(unsigned frame) const {
+        if(names.empty() || period<=0) return 0;
+        float phase=std::fmod(frame*80.f*speed+offset,period);
+        if(phase<0) phase+=period;
+        return std::min(unsigned(names.size()-1),unsigned(phase/period*names.size()));
+    }
+};
 struct Model {
+    std::map<std::string,Flip> flips;
     std::vector<Platform> floors;
     std::map<std::pair<std::string,std::string>,Batch> batches;
     unsigned shapes=0;

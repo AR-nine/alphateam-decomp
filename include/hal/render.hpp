@@ -14,7 +14,8 @@ struct Image {
 Image decodeTga(Bytes bytes,int colorKey=0xff00ff);
 struct Atmosphere {
     std::array<float,4> sky{.035f,.065f,.12f,1},fog{};
-    std::array<float,32> lights{};
+    std::array<float,32> lights{},colors{};
+    std::array<float,4> fill{.68f,.68f,.68f,.46f};
     float time=0;
 };
 struct IRenderer {

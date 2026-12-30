@@ -57,6 +57,7 @@ layout(location=2) in vec2 texCoord;
 layout(location=3) in vec2 lmCoord;
 layout(location=4) in vec4 tint;
 uniform mat4 camera,model;
+uniform vec4 fill;
 uniform int surface;
 uniform int hud;
 out vec2 uv,lm;
@@ -71,7 +72,7 @@ void main(){
     if(surface==4) gl_Position.z=gl_Position.w;
     vec3 n=normalize(mat3(transpose(inverse(model)))*normal);
     float diffuse=max(dot(n,normalize(vec3(-0.4,-0.5,0.85))),0.0);
-    shade=vec4(tint.rgb*(0.68+0.46*diffuse),tint.a);
+    shade=vec4(tint.rgb*((surface==4 || surface==6)?vec3(1.):fill.rgb+fill.w*diffuse),tint.a);
     uv=texCoord;
     lm=lmCoord;
 })";
@@ -79,7 +80,7 @@ void main(){
 uniform sampler2D albedo,lightmap;
 uniform float glow,seconds;
 uniform int surface;
-uniform vec4 fog,lights[8];
+uniform vec4 fog,lights[8],tints[8];
 uniform float distanceScale;
 in vec3 pos;
 uniform int hud;
@@ -94,13 +95,14 @@ void main(){
     if(hud!=0){color=s;return;}
     if(s.a<0.1) discard;
     if(surface==5) s.a*=0.80;
-    vec3 lit=s.rgb*(0.54+0.53*texture(lightmap,lm).rgb);
+    vec3 lit=s.rgb*(0.36+0.70*texture(lightmap,lm).rgb);
     for(int i=0;i<8;++i){
         vec3 d=pos-lights[i].xyz;
         float falloff=max(0.,1.-dot(d,d)/49000.);
-        lit+=vec3(1.,0.48,0.14)*lights[i].w*falloff*falloff;
+        lit+=tints[i].rgb*lights[i].w*falloff*falloff*(.35+s.rgb);
     }
-    if(surface==2) lit+=s.rgb*0.38;
+    if(surface==2) lit+=s.rgb*(.48+.08*sin(seconds*3.+pos.y*.02));
+    if(surface==6) lit=s.rgb*1.16;
     if(surface==3) s.a*=0.16;
     float amount=smoothstep(.09,.8,1.0/(max(.0001,gl_FragCoord.w)*4000.*max(.1,distanceScale)))*fog.w*.67;
     color=vec4(mix(lit+glow*vec3(.15,.55,.26),fog.rgb,amount),s.a);
@@ -486,6 +488,9 @@ public:
         gl->scalar(proc<int,U,const char*>("glGetUniformLocation")(gl->program,"distanceScale"),options.v[Fog]*.01f);
         send(gl->haze,1,a.fog.data());
         send(gl->points,8,a.lights.data());
+        auto location=proc<int,U,const char*>("glGetUniformLocation");
+        send(location(gl->program,"tints[0]"),8,a.colors.data());
+        send(location(gl->program,"fill"),1,a.fill.data());
         gl->scalar(gl->clockTime,a.time);
     }
     void surface(int type) override {
