@@ -63,6 +63,16 @@ inline Matrix perspective(Vec eye,Vec direction,float degrees,float n,float f){
     Matrix v{r.x,u.x,d.x,0,r.y,u.y,d.y,0,r.z,u.z,d.z,0,-r.dot(eye),-u.dot(eye),-d.dot(eye),1};
     return multiply({s,0,0,0, 0,s*1.6f,0,0, 0,0,a,1, 0,0,-2*n*f/(f-n),0},v);
 }
+// Pointer capture belongs to the control pressed, even outside its rectangle.
+struct CameraDrag {
+    int button=-1;
+    void update(hal::Input& in,int hit){
+        if(in.click) button=(hit==5 || hit==6)?hit:-1;
+        if(button==5) in.dolly+=in.dragY*530;
+        if(button==6){in.lookX+=in.dragX*1.65f;in.lookY+=in.dragY*1.25f;}
+        if(!in.leftHeld) button=-1;
+    }
+};
 struct Orbit {
     Cameras cameras;
     float yaw=0,pitch=.92f,zoom=1,targetYaw=0,targetPitch=.92f,targetZoom=1,vx=0,vy=0;
@@ -98,7 +108,49 @@ struct Orbit {
         }
         return from+d*limit;
     }
-    Vec eye()const{return safe(focus,focus-forward()*(radius/zoom));}
+    std::vector<unsigned> presets;
+    int current=0;
+    bool fixed=false;
+    Vec position;
+    float distance=0;
+    Vec eye()const{return fixed?position:safe(focus,focus-forward()*(radius/zoom));}
+    void setView(Vec origin,Vec dir,float angle){
+        fixed=true;tracking=false;vx=vy=0;
+        position=origin;
+        yaw=targetYaw=std::atan2(dir.x,dir.y);
+        pitch=targetPitch=std::asin(std::clamp(-dir.unit().z,-1.f,1.f));
+        fov=angle;
+        distance=dir.z<-.1f?std::clamp((floorZ-origin.z)/dir.z,80.f,2000.f):400.f;
+        focus=position+forward()*distance;
+    }
+    void change(int direction){
+        if(presets.empty()) return;
+        int n=int(presets.size());
+        current=(current+direction%n+n)%n;
+        auto& s=cameras.shots[presets[current]];
+        setView(s.eye,s.forward,s.fov);
+    }
+    void slide(Vec offset){
+        float length=offset.length();
+        if(length<.001f) return;
+        // Probe beyond the end of a short drag to maintain near-plane clearance.
+        Vec d=offset.unit();
+        float allowed=length;
+        for(auto& t:shell){
+            auto h=d.cross(t.b);
+            float det=t.a.dot(h);
+            if(std::abs(det)<.0001f) continue;
+            auto delta=position-t.p;
+            float u=delta.dot(h)/det;
+            if(u<0 || u>1) continue;
+            auto q=delta.cross(t.a);
+            float v=d.dot(q)/det;
+            if(v<0 || u+v>1) continue;
+            float hit=t.b.dot(q)/det;
+            if(hit>0) allowed=std::min(allowed,std::max(0.f,hit-cameras.nearZ-2));
+        }
+        position=position+d*allowed;
+    }
     Matrix view()const{return perspective(eye(),forward(),fov,cameras.nearZ,cameras.farZ);}
     Orbit(const World& world,const std::vector<Instance>& list,const std::vector<Platform>& floors={},const Scene* scene=nullptr)
         :cameras(world.source){
@@ -139,12 +191,16 @@ struct Orbit {
         floorZ=!agents.empty()?list[agents.front()].z:floors.empty()?0:floors.front().z;
         center={(left+right)/2,(bottom+top)/2,floorZ+12};
         radius=std::clamp(std::max(right-left,top-bottom)*.85f,320.f,1250.f);
+        for(unsigned i=0;i<cameras.shots.size();++i)
+            if(cameras.shots[i].tag.empty()) presets.push_back(i);
         for(auto& s:cameras.shots){
             if(!s.tag.empty() || s.forward.z>-.55f || s.eye.z<center.z+100) continue;
             float dist=(center.z-s.eye.z)/s.forward.z;
             auto p=s.eye+s.forward*dist;
             if(p.x<left || p.x>right || p.y<bottom || p.y>top) continue;
             center=p;radius=dist;fov=s.fov;
+            for(unsigned i=0;i<presets.size();++i)
+                if(&s==&cameras.shots[presets[i]]) current=int(i);
             baseYaw=std::atan2(s.forward.x,s.forward.y);
             basePitch=std::asin(-s.forward.z);
             break;
@@ -155,8 +211,39 @@ struct Orbit {
         if(run!=running || in.home || (run && in.cycle)){
             tracking=run && !agents.empty();running=run;
             if(tracking && in.cycle) agent=(agent+in.cycle+int(agents.size()))%int(agents.size());
+            fixed=false;
             if(!tracking){targetYaw=baseYaw;targetPitch=basePitch;focus=center;}
             targetZoom=tracking?1.6f:1;vx=vy=0;
+        }
+        if(in.preset) change(in.preset);
+        if(in.centerView){
+            auto p=unproject(view(),in.x,in.y,floorZ);
+            if(p.valid){
+                auto origin=eye();
+                Vec point{std::clamp(p.x,left,right),std::clamp(p.y,bottom,top),floorZ};
+                auto dir=point-origin;
+                if(dir.length()>cameras.nearZ){
+                    setView(origin,dir.unit(),fov);
+                    distance=dir.length();focus=point;
+                }
+            }
+        }
+        if(!fixed && (in.lookX || in.lookY || in.dolly)) setView(eye(),forward(),fov);
+        if(fixed && !in.home){
+            yaw+=in.lookX;
+            if(in.lookY) pitch=std::clamp(pitch-in.lookY,-1.54f,1.54f);
+            if(in.orbit || in.tilt || in.turn || in.held){
+                yaw+=in.orbit+.035f*(in.held?in.held:in.turn);
+                pitch=std::clamp(pitch+in.tilt,-1.54f,1.54f);
+                position=safe(focus,focus-forward()*distance);
+            }
+            targetYaw=yaw;targetPitch=pitch;
+            Vec side{std::cos(yaw),-std::sin(yaw),0};
+            Vec up=side.cross(forward());
+            slide(forward()*(in.dolly+in.zoom*48.f)-side*(in.dx*7+in.panX*distance*.58f)
+                -up*(in.dy*7+in.panY*distance*.36f));
+            focus=position+forward()*distance;
+            return;
         }
         if(in.dx || in.dy || in.panX || in.panY) tracking=false;
         targetYaw+=in.orbit+.035f*(in.held?in.held:in.turn);

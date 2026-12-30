@@ -255,6 +255,7 @@ int main(int argc,char** argv) try {
         engine::Settings settings;
         engine::Remap remap;
         engine::Director director;
+        engine::CameraDrag cameraDrag;
         engine::Orbit orbit(world,objects,toolbox.platforms(),&scene);
         engine::Menu menu(levels);
         if(hud) menu.layout=&hud->layout;
@@ -391,40 +392,56 @@ int main(int argc,char** argv) try {
                     std::this_thread::sleep_for(std::chrono::milliseconds(12));
                     continue;
                 }
-                if(!automatic && !menu.open && panel.screen==Screen::Game){
+                if(menu.open || panel.screen!=Screen::Game || input.usingPad) cameraDrag.button=-1;
+                if(!automatic && !tour && !menu.open && panel.screen==Screen::Game){
+                    bool follow=director.automatic && mission->state()==engine::Phase::Running;
+                    if(!input.usingPad && input.remove && input.rightClick) input.remove=false;
+                    if(input.centerView && (follow || input.y<=1-600.f/360)) input.centerView=false;
+                    if(input.reset && input.rotateKey && toolbox.selected>=0){
+                        input.reset=false;input.rotate=true;
+                    }
+                    if(!input.usingPad && input.cycle && !follow){
+                        input.preset=input.cycle;input.cycle=0;
+                    }
                     int context=hud->contextHit(worldX,worldY);
                     if(context>=0 && input.click){
                         toolbox.contextAction(context);
                         input.click=false;
                         hud->cue(*host,"ButtonDownSound");
                     }
-                    if(input.click && mission->state()==engine::Phase::Running){
+                    if(input.click && follow){
                         float x=576*(1+input.x),y=360*(1-input.y);
                         for(int n=0;n<int(orbit.agents.size());++n){
                             auto& unit=objects[orbit.agents[n]];
                             if(!hud->layout.box(unit.kind).has(x,y)) continue;
+                            director.chase=true;director.wide=false;
                             input.cycle=n-orbit.agent;input.home=true;
-                            if(!director.automatic) input.director=true;
                             input.click=false;
                             break;
                         }
                         if(hud->layout.box("ICam").has(x,y)){
-                            if(director.automatic) input.director=true;
-                            input.home=true;input.click=false;
+                            director.wide=true;director.chase=false;input.click=false;
                         }
                     }
                     int oldHot=hud->hot;
                     hud->hot=hud->hit(input.x,input.y);
+                    cameraDrag.update(input,hud->hot);
+                    hud->pressed=cameraDrag.button;
+                    if(!follow && input.pointerInside && !input.usingPad && cameraDrag.button<0 && !input.leftHeld && !input.click &&
+                       !input.centerView && !input.orbit && !input.tilt && !input.panX && !input.panY &&
+                       std::abs(worldX)<=1 && std::abs(worldY)<=1){
+                        if(worldY>-.66f && std::abs(worldX)>.986f) input.dx=worldX>0?-1:1;
+                        if(std::abs(worldY)>.982f) input.dy=worldY>0?-1:1;
+                    }
                     if(hud->hot>=0 && oldHot!=hud->hot) hud->cue(*host,"ButtonOverSound");
                     if(input.click && hud->hot>=0){
                         hud->cue(*host,!hud->hot?"GoStopSound":"ButtonDownSound");
                         input.click=false;
                         switch(hud->hot){
                         case 0:input.activate=true;break;
-                        case 1:input.turn=-1;input.orbit=-.49f;break;
-                        case 2:input.turn=1;input.orbit=.49f;break;
-                        case 5:input.zoom=1;worldX=worldY=0;break;
-                        case 6:input.home=true;break;
+                        case 1:input.preset=-1;break;
+                        case 2:input.preset=1;break;
+                        case 5:case 6:break; // CameraDrag consumes held motion.
                         case 7:hud->expanded=!hud->expanded;input.cancel=true;break;
                         case 3:input.director=true;break;
                         case 4:input.menu=true;break;
@@ -432,7 +449,12 @@ int main(int argc,char** argv) try {
                     }
                 }
                 if(input.director){
+                    if(director.automatic && director.active && mission->state()==engine::Phase::Running){
+                        orbit.running=false;
+                        orbit.setView(director.lastEye,director.lastDirection,director.lastFov);
+                    }
                     director.automatic=!director.automatic;
+                    director.wide=director.chase=false;
                     director.intro=180;
                     director.active=false;
                     orbit.tracking=false;
@@ -606,7 +628,7 @@ int main(int argc,char** argv) try {
                         auto action=input;
                         if(!overRack && worldY<=-.70555f) action.click=action.remove=action.rotate=false;
                         int previous=toolbox.selected;
-                        if(input.slot || input.cycle) hud->expanded=true;
+                        if(input.slot || (input.cycle && input.usingPad && mission->state()==engine::Phase::Planning)) hud->expanded=true;
                         toolbox.handle(action,director.active?director.shot:orbit.view());
                         if(previous>=0 && toolbox.selected<0 && hud->hot!=7) hud->expanded=false;
                         if(previous!=toolbox.selected && toolbox.selected>=0) hud->cue(*host,"MouseSelectSound");
@@ -649,6 +671,16 @@ int main(int argc,char** argv) try {
                     host->capture("menu.bmp");
                 }
                 if(checkWorld && world.ticks==2){
+                    if(!padPreview){
+                        // Sample the four camera icons independently of their hit boxes.
+                        for(auto [u,id]:{std::pair{.3355f,1},std::pair{.44175f,5},
+                                         std::pair{.544f,6},std::pair{.6445f,2}}){
+                            if(hud->hit(2*u-1,-.784f)!=id){
+                                std::printf("Camera control %d missed at %.3f\n",id,u);
+                                return 3;
+                            }
+                        }
+                    }
                     // The central half of these fixtures contains platforms at
                     // gameplay depth. Sky, HUD and clear pixels must not count.
                     auto v=orbit.view();

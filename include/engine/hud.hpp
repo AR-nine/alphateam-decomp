@@ -29,7 +29,7 @@ public:
     void centered(Rect,float,unsigned,const std::string&);
     void cue(hal::IAudio&,const std::string&);
     bool debug=false;
-    int hot=-1;
+    int hot=-1,pressed=-1;
     float cursorX=0,cursorY=0;
     bool smart=true,pad=false,describing=false,rack=false,expanded=false,planning=true;
     const Scene* scene=nullptr;
@@ -53,7 +53,7 @@ public:
         if(i==0 || i==4) return {i?56.f:989.f,619,84,84};
         if(i==3) return {938,633,42,42};
         if(i==7) return {172,632,44,44};
-        if(!planning || rack || describing) return {};
+        if((!planning && smart) || rack || describing) return {};
         if(i==1) return layout.box("PrevCam");
         if(i==2) return layout.box("NextCam");
         if(i==5) return layout.box("Nav_InOut");

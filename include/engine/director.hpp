@@ -3,18 +3,19 @@
 #include "mission.hpp"
 namespace engine {
 struct Director {
-    bool automatic=true,active=false;
+    bool automatic=true,active=false,wide=false,chase=false;
     unsigned elapsed=0,intro=0,delay=0,agentId=0,closeStart=0;
     Phase last=Phase::Planning;
     Matrix shot{};
-    Vec follow,stage,facing;
+    Vec follow,stage,facing,lastEye,lastDirection;
+    float lastFov=60;
     bool staged=false;
     bool ready()const{return delay && elapsed>=delay;}
     void update(Orbit& orbit,const Mission& mission,const std::vector<Instance>& list,
                 const Scene& scene,bool skipIntro,const hal::Input& in){
         auto phase=mission.state();
         bool changed=last!=phase;
-        if(changed){elapsed=delay=0;last=phase;intro=180;}
+        if(changed){wide=chase=false;elapsed=delay=0;last=phase;intro=180;}
         ++elapsed;
         active=staged=false;
         if(!automatic){
@@ -28,6 +29,7 @@ struct Director {
         Vec target{agent.x,agent.y,agent.z+32};
         auto& bank=orbit.cameras;
         auto set=[&](Vec eye,Vec direction,float fov){
+            lastEye=eye;lastDirection=direction.unit();lastFov=fov;
             shot=perspective(eye,direction,fov,bank.nearZ,bank.farZ);
             active=true;
         };
@@ -42,7 +44,7 @@ struct Director {
             return best!=nullptr;
         };
         if(phase==Phase::Planning){
-            if(skipIntro || in.click || in.zoom || in.orbit || in.tilt || in.held || in.turn ||
+            if(skipIntro || in.lookX || in.lookY || in.dolly || in.preset || in.centerView || in.click || in.zoom || in.orbit || in.tilt || in.held || in.turn ||
                in.dx || in.dy || in.panX || in.panY || in.home || in.slot) intro=180;
             if(++intro<110 && !bank.shots.empty()){
                 auto& first=bank.shots.front();
@@ -102,6 +104,19 @@ struct Director {
             Vec look=staged?facing:poseDirection(agent);
             Vec eye=orbit.safe(target,target+look*126+Vec{0,0,38});
             set(eye,target-eye,52);
+            return;
+        }
+        if(in.cycle){wide=false;chase=true;}
+        if(wide){
+            Vec p=orbit.center;
+            Vec eye=orbit.safe(p,p-orbit.forward()*orbit.radius);
+            set(eye,p-eye,75);
+            return;
+        }
+        if(chase){
+            auto d=poseDirection(agent);
+            Vec eye=orbit.safe(target,target-d*145+Vec{0,0,65});
+            set(eye,target+d*65-eye,65);
             return;
         }
         if(door && age<100 && choose("DOOR_CAM",exit,true)) return;

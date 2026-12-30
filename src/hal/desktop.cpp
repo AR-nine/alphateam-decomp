@@ -302,7 +302,7 @@ public:
     void title(const char* text) override { SDL_SetWindowTitle(window,text); }
     void clearScene() override {if(sound) Mix_HaltChannel(-1);gl->clear();}
     int drag=0,startX=0,startY=0;
-    bool moved=false;
+    bool moved=false,primary=false;
     Input poll() override {
         Input result{};
         bool mouse=false,desktopInput=false;
@@ -337,11 +337,13 @@ public:
                 if(key==SDLK_UP || key==SDLK_DOWN) result.vertical=key==SDLK_UP?-1:1;
                 if(key==SDLK_LEFT || key==SDLK_RIGHT) result.horizontal=key==SDLK_LEFT?-1:1;
                 if(event.key.keysym.sym==SDLK_SPACE || event.key.keysym.sym==SDLK_RETURN) result.activate=true;
-                if(event.key.keysym.sym==SDLK_r) result.reset=true;
+                if(event.key.keysym.sym==SDLK_r) result.reset=result.rotateKey=true;
             }
             if(event.type==SDL_MOUSEBUTTONDOWN){
                 mouse=true;
                 result.click=event.button.button==SDL_BUTTON_LEFT && !(SDL_GetModState()&KMOD_ALT);
+                if(result.click){primary=true;result.dragX=result.dragY=0;}
+                if(event.button.button==SDL_BUTTON_RIGHT) result.centerView=true;
                 if(!result.click){
                     drag=event.button.button;moved=false;
                     startX=event.button.x;startY=event.button.y;
@@ -349,7 +351,14 @@ public:
                 result.x=2.f*event.button.x/w-1;
                 result.y=1-2.f*event.button.y/h;
             }
-            if(event.type==SDL_WINDOWEVENT && event.window.event==SDL_WINDOWEVENT_FOCUS_LOST) drag=0;
+            if(event.type==SDL_WINDOWEVENT && event.window.event==SDL_WINDOWEVENT_FOCUS_LOST){
+                drag=0;primary=false;result.dragX=result.dragY=0;
+            }
+            if(event.type==SDL_MOUSEMOTION && primary){
+                result.dragX+=2.f*event.motion.xrel/w;
+                result.dragY-=2.f*event.motion.yrel/h;
+            }
+            if(event.type==SDL_MOUSEBUTTONUP && event.button.button==SDL_BUTTON_LEFT) primary=false;
             if(event.type==SDL_MOUSEMOTION && drag){
                 int dx=event.motion.x-startX,dy=event.motion.y-startY;
                 if(moved || dx*dx+dy*dy>=25){
@@ -360,7 +369,7 @@ public:
             }
             if(event.type==SDL_MOUSEBUTTONUP && drag==event.button.button){
                 if(!moved){
-                    result.remove=drag==SDL_BUTTON_RIGHT;
+                    result.remove=result.rightClick=drag==SDL_BUTTON_RIGHT;
                     result.rotate=drag==SDL_BUTTON_MIDDLE;
                     result.x=2.f*event.button.x/w-1;result.y=1-2.f*event.button.y/h;mouse=true;
                 }
@@ -379,6 +388,9 @@ public:
             SDL_GetWindowSize(window,&w,&h);
             result.x=2.f*x/w-1;result.y=1-2.f*y/h;
         }
+        result.leftHeld=primary;
+        result.pointerInside=SDL_GetMouseFocus()==window;
+        result.dragX*=std::max(1.f,w/(1.6f*h));result.dragY*=std::max(1.f,h*1.6f/w);
         int count=0;
         auto k=SDL_GetKeyboardState(&count);
         std::copy_n(k,std::min(count,512),result.keys.begin());

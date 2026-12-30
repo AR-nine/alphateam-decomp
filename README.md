@@ -2,7 +2,7 @@
 
 ## Perspective camera and contextual tools
 
-The field uses perspective and the original PUZ camera poses. C or the camera icon switches between automatic direction and free orbit. Drag with RMB or Alt + LMB to orbit, drag with MMB to pan, and use the wheel to zoom. Backquote cancels a selection or link.
+The field uses perspective and the original PUZ camera poses. C or the crosshair switches between automatic direction and free orbit. Drag with RMB or Alt + LMB to orbit, drag with MMB to pan, and use the wheel to zoom. Backquote cancels a selection or link.
 
 Click a gadget to open the nearby tool strip. From left to right it turns left, turns right, reverses polarity or turns 180°, starts a connection, and returns the gadget to inventory. Click a valid floor cell to move the selected gadget. Open the inventory with the arrow on the left of the console or a number key. During a run, click a lit portrait to follow that agent. The landscape button restores the free view.
 
@@ -37,7 +37,11 @@ SDL uses the mapped controller path when available. For unmapped devices set `AL
 
 ## Iteration 9
 
-Drag with the middle button to pan. A short click rotates or stores a gadget respectively. Drag with the right button or Alt + left button to orbit. Scroll to zoom at the pointer. WASD or arrows pan with inertia. Hold Q/E or comma/period to rotate continuously. F or Home restores the overview or follows an agent during a run. Tab cycles agents during simulation.
+In planning and manual play, the curved arrows cycle level cameras, as do Tab and Shift+Tab. Hold the left mouse button on either middle control and drag. The vertical arrows move the camera forward or backward. The eight arrows turn the view in place. Move the pointer to a screen edge to slide the view.
+
+The crosshair next to Go or C toggles automatic direction. During an automatic run, portraits and Tab select an agent. The landscape button restores the wide shot.
+
+Right-click to centre the view on a point on the board. Drag with RMB or Alt + LMB to orbit. Drag with MMB to pan. Scroll to zoom. WASD or arrows pan, Q/E or comma/period rotate. F or Home restores the overview or follows an agent during a run.
 
 The top bar controls simulation, reset, agent focus, camera and menu. In planning, click Link and select ports in order. Use Flip on a selected device or Cancel to leave linking. Green marks a valid drop, red an occupied spot and yellow an interactive object. The mission browser has episode totals, training (5), wheel scrolling and a clickable scroll track. See [iteration 9](ITERATION_9_REPORT.md).
 
@@ -142,14 +146,14 @@ M toggles local music. The mixer loops BUILD during planning and GO during simul
 
 ## Toolbox
 
-Each card represents one unlocked U-series actor. The number after x counts stored copies of that type. A cyan edge marks a deployed item. Select a card to highlight its object. The panel shows nine cards per page. Use NEXT or cycle with Tab to reach later items.
+Each card represents one unlocked U-series actor. The number after x counts stored copies of that type. A cyan edge marks a deployed item. Select a card to highlight its object. The panel shows nine cards per page. Use NEXT to reach later items.
 
 | Action | Controls |
 | --- | --- |
-| Select | Card, 1–9 on the current page, Tab or Shift+Tab |
+| Select | Card, 1–9 on the current page |
 | Place or move | Select, then left-click the floor or press G at the cursor |
-| Rotate | Select a gadget and use its curved arrows, T or the middle button |
-| Store | Right-click a card or object, or press Delete on the selection |
+| Rotate | Select a gadget and use its curved arrows, R, T or the middle button |
+| Store | Press Delete on the selection |
 | Cancel selection | Backquote |
 | Run or return to planning | Space, R to reset |
 

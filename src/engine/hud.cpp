@@ -152,8 +152,23 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
         for(int j:{1,2,3,5,6}){
             auto r=control(j);
             if(!r.w) continue;
-            std::string key=j==1?"PREV_CAM":j==2?"NEXT_CAM":j==3?(smart?"ICAM":"CURSOR_NAV_ORBIT"):j==5?"NAV_INOUT":"NAV_PIVOT";
-            if(hot==j && assets.get("Etc.pac",(key+"_ROLL.TGA").c_str())) key+="_ROLL";
+            if(j==3){
+                std::vector<Vertex> lamp;
+                for(int k=0;k<24;++k){
+                    for(int edge:{-1,k,k+1}){
+                        float a=edge*.26179939f,radius=edge<0?0.f:15.f;
+                        float x=r.x+r.w/2+radius*std::cos(a),y=r.y+r.h/2+radius*std::sin(a);
+                        float light=edge<0?1.f:.35f;
+                        lamp.push_back({x/576-1,1-y/360,0,0,0,1,0,0,0,0,smart?.25f:light,smart?light:.12f,.12f,1});
+                    }
+                }
+                renderer.overlay(0,lamp);
+                picture("CROSSHAIR.TGA",r.x+10,r.y+10,22,22);
+                continue;
+            }
+            std::string key=j==1?"PREV_CAM":j==2?"NEXT_CAM":j==5?"NAV_INOUT":"NAV_PIVOT";
+            if(pressed==j && assets.get("Etc.pac",(key+"_SELECTED.TGA").c_str())) key+="_SELECTED";
+            else if(hot==j && assets.get("Etc.pac",(key+"_ROLL.TGA").c_str())) key+="_ROLL";
             picture(key+".TGA",r.x,r.y,r.w,r.h);
         }
     }
@@ -166,7 +181,7 @@ void Hud::draw(const std::string& level,const Mission& m,const Toolbox& box,cons
             else if(scene && scene->model(kind)) miniature(*scene->model(kind),r);
         }
         if(tools.size()>Toolbox::perPage) picture("TOOLBOXARROW.TGA",898,630,36,36);
-    }else if(phase==Phase::Running){
+    }else if(phase==Phase::Running && smart){
         for(int n=11;n<=16;++n){
             auto kind="T00"+std::to_string(n);
             auto r=layout.box(kind);

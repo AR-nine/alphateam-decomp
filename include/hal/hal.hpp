@@ -19,7 +19,9 @@ struct IWindow {
 };
 struct Input { bool quit,activate,reset,click; int dx,dy,zoom; float x,y; int page,slot,cycle; bool remove,rotate,cancel,put,reverse,link,menu,all,mute,debug; int vertical,horizontal;
     float panX=0,panY=0,orbit=0,tilt=0;
-    int turn=0,held=0;
+    int turn=0,held=0,preset=0;
+    bool leftHeld=false,centerView=false,pointerInside=false,rightClick=false,rotateKey=false;
+    float dragX=0,dragY=0,lookX=0,lookY=0,dolly=0;
     int scan=0;
     std::array<unsigned char,512> keys{};
     Pad pad{};

@@ -95,6 +95,40 @@ int main(){
     CHECK(w.parse({reinterpret_cast<const uint8_t*>(data.data()),uint32_t(data.size())}));
     std::vector<Instance> items{Instance(w.actors[0]),Instance(w.actors[1])};
     Orbit cam(w,items);
+    {
+        Orbit manual(w,items);
+        manual.cameras.shots={{{100,10,240},{0,1,0},60,"",""},
+                              {{200,15,275},{1,0,0},48,"",""}};
+        manual.presets={0,1};
+        hal::Input next{};next.preset=-1;
+        manual.step(next,items,false);
+        CHECK(manual.eye().x==200 && manual.fov==48);
+        next.preset=1;manual.step(next,items,false);
+        CHECK(manual.eye().x==100 && manual.fov==60);
+        CameraDrag drag;
+        hal::Input down{};down.click=true;down.leftHeld=true;
+        drag.update(down,5);
+        manual.step(down,items,false);
+        auto before=manual.eye();
+        hal::Input move{};move.leftHeld=true;move.dragY=.1f;move.dragX=.15f;
+        drag.update(move,-1);
+        manual.step(move,items,false);
+        CHECK(std::abs(manual.eye().y-before.y-53)<.001f && manual.eye().x==before.x);
+        hal::Input up{};drag.update(up,-1);
+        CHECK(drag.button==-1);
+        before=manual.eye();
+        auto dir=manual.forward();
+        drag.update(down,6);
+        move.dolly=0;
+        drag.update(move,5);
+        manual.step(move,items,false);
+        CHECK((manual.eye()-before).length()<.001f);
+        CHECK(manual.forward().x>dir.x && manual.forward().z>dir.z);
+        drag.update(up,-1);
+        dir=manual.forward();
+        manual.step(up,items,false);
+        CHECK((manual.forward()-dir).length()<.001f);
+    }
     CHECK(cam.agents.size()==2);
     hal::Input key{};
     key.zoom=1;key.x=.25f;key.y=.15f;
