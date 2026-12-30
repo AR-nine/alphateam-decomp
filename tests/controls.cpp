@@ -5,6 +5,42 @@
 using namespace engine;
 #define CHECK(c) do{if(!(c)){std::fprintf(stderr,"line %d: %s\n",__LINE__,#c);return 1;}}while(false)
 int main(){
+    CHECK(hal::xbuttons(0x1001)==((1u<<hal::South)|(1u<<hal::Up)));
+    CHECK(hal::xbuttons(0xf3ff)==(1u<<hal::ButtonCount)-1);
+    CHECK(hal::signedRange(3,3,127)==-32768 && hal::signedRange(127,3,127)==32767);
+    CHECK(hal::signedRange(0,0,0)==0 && !hal::pov(65535));
+    CHECK(hal::pov(4500)==((1u<<hal::Up)|(1u<<hal::Right)));
+    hal::PadBridge bridge;
+    hal::Pad native{};
+    native.down=1;native.lx=.75f;
+    std::vector<hal::DeviceState> routes{{"XInput #0",native},{"SDL Controller #0",native}};
+    CHECK(bridge.merge(routes,1).pressed==1);
+    routes.pop_back();
+    auto held=bridge.merge(routes,1);
+    CHECK(!held.pressed && held.lx==.75f && held.down==1);
+    CHECK(!bridge.merge({},0).down && bridge.merge(routes,0).pressed==1);
+    hal::Options options;
+    hal::Input sample{};
+    sample.pad.rx=-.8f;
+    CHECK(Settings::source(sample)==554);
+    Settings::bind(options,15,554);
+    Remap remap;
+    remap.prepare(sample,options);remap.finish(sample,options);
+    CHECK(sample.activate && !sample.pad.rx);
+    sample.activate=false;sample.pad.rx=-.8f;
+    remap.prepare(sample,options);remap.finish(sample,options);
+    CHECK(!sample.activate);
+    sample={};sample.pad.pressed=1<<hal::West;
+    Settings::bind(options,16,Settings::source(sample));
+    remap.prepare(sample,options);remap.finish(sample,options);
+    CHECK(sample.reset && !sample.pad.pressed);
+    sample={};sample.scan=21;sample.reset=true;
+    Settings::bind(options,14,Settings::source(sample));
+    remap.prepare(sample,options);remap.finish(sample,options);
+    CHECK(sample.reverse && !sample.reset);
+    Settings::bind(options,13,21);
+    CHECK(!options.bindings[14] && options.bindings[13]==21);
+
     CHECK(hal::axis(6500,6500)==0 && hal::axis(-5000,6500)==0);
     CHECK(hal::axis(-32768,6500)==-1 && hal::axis(32767,6500)==1);
     CHECK(hal::axis(18000,6500)>.4f && hal::axis(18000,6500)<.5f);

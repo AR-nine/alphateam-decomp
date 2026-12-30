@@ -4,6 +4,14 @@
 
 An independent C++17 project exploring the formats and runtime of **LEGO Alpha Team (Windows, 2000)**. The SDL2 and OpenGL 3.3 prototype loads the original textured environment and actor meshes from your own copy of the game.
 
+## Iteration 11
+
+In HQ, click Dash to start training or the screen to browse missions. Use the wheel to turn the camera. The four icons below the scene also work with a controller. Open Settings with the third icon.
+
+Use 1–3 or LB/RB to switch between Controls, Video and Audio. Click a control and press a key, button or move a stick. Esc cancels capture. Right-click clears a binding or decreases a value. Click the device strip to cycle through live readings. Rescan after connecting a legacy joystick. Windows polls XInput directly, then checks DirectInput and WinMM alongside SDL. The deadzone in the saved profile takes priority during interactive play.
+
+Changes are saved to the local campaign profile in `save.json`. MSAA applies on restart. See the [validation report](ITERATION_11_REPORT.md) for the device routing rules and limitations.
+
 ## Iteration 10
 
 The HUD and HQ use the original GUI atlas, portraits, icons and cursor from your own game data. The steel frames and button prompts combine atlas fragments with procedural details. Move the mouse or press a key to restore desktop hints.

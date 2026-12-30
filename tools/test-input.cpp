@@ -1,12 +1,30 @@
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 #include "hal/host.hpp"
+#include "engine/settings.hpp"
 #include <cstdio>
 int main(){
 
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"1");
     auto host=hal::desktop("input test");
     host->poll();
+    engine::Profile profile;
+    engine::Settings editor;
+    hal::Input action{};
+    action.click=true;action.x=-.7f;action.y=1.f-(132+32*10+12)/360.f;
+    if(editor.update(action,profile,*host) || !editor.capture || editor.row!=10) return 23;
+    action={};action.pad.rx=-.92f;
+    if(!editor.update(action,profile,*host) || editor.capture || profile.options.bindings[4]!=554) return 24;
+    action={};action.slot=2;
+    editor.update(action,profile,*host);
+    if(editor.tab!=1) return 25;
+    action={};action.horizontal=1;
+    if(!editor.update(action,profile,*host) || profile.options.v[hal::Resolution]!=1) return 26;
+    action={};action.slot=1;
+    editor.update(action,profile,*host);
+    editor.row=5;action={};action.activate=true;
+    editor.update(action,profile,*host);
+    host->configure(hal::Options{},75);
     SDL_Event event{};
     event.type=SDL_KEYDOWN;
     event.key.keysym.sym=SDLK_SPACE;
