@@ -13,6 +13,10 @@
 !/ITERATION_4_REPORT.md
 !/ITERATION_5_REPORT.md
 !/ITERATION_6_REPORT.md
+!/ITERATION_7_REPORT.md
+*.cache
+profile.dat
+profile.dat.tmp
 !/CMakeLists.txt
 !/requirements.txt
 !/docs/

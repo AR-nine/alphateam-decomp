@@ -4,15 +4,19 @@
 
 An independent C++17 project exploring the formats and runtime of **LEGO Alpha Team (Windows, 2000)**. The SDL2 and OpenGL 3.3 prototype loads the original textured environment and actor meshes from your own copy of the game.
 
-**Iteration 5** adds a pause menu, local stereo music loops and drive connections. All 111 PUZ entries loaded. With supplied layouts, 20 of 51 episode missions reached the exit within 600 ticks, up from 15. Placement and mechanics are still approximate. See the [compatibility report in Russian](ITERATION_5_REPORT.md).
+## Iteration 7
 
-## Headquarters, scenes and intro
+The campaign regression now completes **33 of 51** missions with the supplied layouts, up from 20. The 111 PUZ entries also include variants and non-campaign scenes. See the [report](ITERATION_7_REPORT.md) for remaining failures.
 
-Start `alpha` without a mission to enter the original MM.PUZ headquarters. Enter or click to confirm, use Up/Down to select, and press Esc for the mission browser during play. Settings switches music and visual effects. F3 toggles diagnostic connections. Passing a PUZ filename skips the intro and HQ.
+Start `alpha` without a mission to play the intro and enter HQ. Passing a PUZ name opens it directly. F3 toggles diagnostic links. Esc opens the mission browser. A star marks a completed campaign mission. Next Mission skips presets and returns to HQ after the finale.
 
-To enable the local Indeo 5 intro, install `opencv-python-headless` in the build Python environment and add `-DINTRO_AVI=/absolute/path/to/lmiintro.avi` to the desktop CMake configuration. The FFmpeg backend prepares a local 762 MB cache at build time. Keep it beside the executable. Esc, Space or a left click skips playback. Without the cache the game opens HQ directly. This disc has no separate episode movies. Briefings use the supplied localization and art.
+Settings controls master volume (left/right in 5% steps), effects and RU/EN interface language. M toggles background music. Mission text follows the installed localization. A first clear earns one star. Replays, training, presets and automated runs cannot increase the score. The game writes `profile.dat` in SDL's user preference directory, typically `%APPDATA%/alphateam-decomp/campaign/` on Windows. It stores progress and preferences, not a mid-mission snapshot.
 
-`--showcase` captures HQ and a briefing. `--intro-test` captures one video frame. `--gl-audit` draws five frames for each PUZ. Run these from a build directory. The [iteration 6 report](ITERATION_6_REPORT.md) covers the 111-scene test and remaining visual approximations.
+### Streaming intro
+
+Keep `lmiintro.avi` at the root of the extracted data directory. Use FFmpeg 7 shared libraries with the indeo5 decoder enabled. On Windows place `avcodec-61.dll`, `avutil-59.dll`, `swscale-8.dll` and their runtime dependencies (including `swresample-5.dll` for this build) next to alpha.exe. On Linux/macOS install the corresponding shared libraries in the loader search path. No Python conversion or video cache is needed. Missing decoder libraries skip the intro during normal startup. Esc, Space or a left click skips playback.
+
+Run `--intro-test` to decode the entire clip and capture the frame at 20 seconds, `--intro-play` for real-time playback statistics, `--showcase` for menu screenshots, and `--gl-audit` to draw all scenes. Use a build directory for generated screenshots. Run `python tools/campaign.py build/windows/alpha.exe ../extracted_game` from the repository root to check the 51 trials against the regression list.
 
 ## Build and test without game files
 
