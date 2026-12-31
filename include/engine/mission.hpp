@@ -27,6 +27,9 @@ class Mission {
     std::vector<Instance>& objects;
     std::vector<Instance> layout;
     const Scene* scene;
+    struct Solid {float lo[3],hi[3];};
+    std::map<std::string,std::vector<Solid>> solids;
+    bool obstructed(unsigned,const Instance&) const;
     std::vector<Platform> floors;
     struct Surface {float x[3],y[3],z;unsigned owner;};
     std::vector<float> layers;
@@ -120,7 +123,7 @@ public:
     bool canPlace(unsigned,float,float,float) const;
     bool place(unsigned i,float x,float y,float z);
     bool consume(Cue);
-    void select(unsigned);
+    bool select(unsigned,unsigned quarters=1);
     void apply(const World&);
     void reset();
     bool lessonReady() const;

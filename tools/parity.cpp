@@ -44,6 +44,14 @@ struct Trial {
         for(auto i:tools){
             auto& dest=goal.objects[i];
             if(!dest.visible) continue;
+            // Orient a stored device before lowering it between neighbours.
+            auto yaw=[](const Instance& o){return o.angle*o.az;};
+            for(int k=0;k<4;++k){
+                if(std::abs(std::remainder(yaw(objects[i])-yaw(dest),6.2831853f))<.01f) break;
+                if(k==3) return "angle";
+                m.select(i);
+                m.reset();
+            }
             if(!objects[i].visible && !m.place(i,dest.x,dest.y,dest.z)){
                 std::string detail=dest.kind+":"+std::to_string(i)+":"+std::to_string(int(dest.x))
                     +":"+std::to_string(int(dest.y))+":"+std::to_string(int(dest.z));
@@ -55,13 +63,6 @@ struct Trial {
                 return (!support?"floor:":"occupied:")+detail;
             }
             if(m.negative(i)!=goal.mission->negative(i) && !m.reverse(i)) return "polarity";
-            auto yaw=[](const Instance& o){return o.angle*o.az;};
-            for(int k=0;k<4;++k){
-                if(std::abs(std::remainder(yaw(objects[i])-yaw(dest),6.2831853f))<.01f) break;
-                if(k==3) return "angle";
-                m.select(i);
-                m.reset();
-            }
         }
         if(!rebuild && world->linkCount==goal.world->linkCount){
             bool same=true;

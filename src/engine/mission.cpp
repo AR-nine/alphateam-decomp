@@ -57,6 +57,28 @@ Mission::Mission(World& w,std::vector<Instance>& list,const Scene* geometry):wor
     if(list.size()!=w.count) throw std::runtime_error("Actor count mismatch");
     for(unsigned i=0;i<w.count;++i)
         if(!w.actors[i].locked && list[i].visible && list[i].kind[0]=='U') tools.push_back(i);
+    // Cache rest geometry before playback deforms the shared meshes.
+    // Keep individual material batches so a projecting plug does not
+    // reserve the whole width of its machine.
+    if(scene) for(const auto& a:list){
+        if(a.kind.empty() || a.kind[0]!='U' || solids.count(a.kind)) continue;
+        auto model=scene->model(a.kind);
+        if(!model) continue;
+        auto& parts=solids[a.kind];
+        for(const auto& entry:model->batches){
+            const auto& vertices=entry.second.vertices;
+            if(vertices.empty()) continue;
+            Solid b{{1e9f,1e9f,1e9f},{-1e9f,-1e9f,-1e9f}};
+            for(auto& v:vertices){
+                float p[]={v.x,v.y,v.z};
+                for(int k=0;k<3;++k){
+                    b.lo[k]=std::min(b.lo[k],p[k]);
+                    b.hi[k]=std::max(b.hi[k],p[k]);
+                }
+            }
+            parts.push_back(b);
+        }
+    }
     collectSurfaces();
 }
 unsigned Mission::panelIndex() const {
@@ -149,6 +171,42 @@ bool Mission::hasFloor(float x,float y,float z,unsigned ignore) const {
     }
     return false;
 }
+bool Mission::obstructed(unsigned i,const Instance& item) const {
+    auto source=solids.find(item.kind);
+    if(source==solids.end()) return false;
+    auto transform=[](const Solid& part,const Matrix& m){
+        Solid b{};
+        for(int k=0;k<3;++k){
+            b.lo[k]=b.hi[k]=m[12+k];
+            for(int axis=0;axis<3;++axis){
+                float a=m[4*axis+k]*part.lo[axis],c=m[4*axis+k]*part.hi[axis];
+                b.lo[k]+=std::min(a,c);
+                b.hi[k]+=std::max(a,c);
+            }
+        }
+        return b;
+    };
+    auto overlaps=[](const Solid& a,const Solid& b){
+        // Permit touching surfaces, decals and sub-unit FIN rounding.
+        for(int k=0;k<3;++k)
+            if(std::min(a.hi[k],b.hi[k])-std::max(a.lo[k],b.lo[k])<=1.f) return false;
+        return true;
+    };
+    const auto pose=item.matrix();
+    for(unsigned j=0;j<layout.size();++j){
+        auto& other=layout[j];
+        if(j==i || !other.visible || world.actors[j].parent==i || world.actors[i].parent==j) continue;
+        auto target=solids.find(other.kind);
+        if(target==solids.end()) continue;
+        auto matrix=other.matrix();
+        for(auto& a:source->second){
+            auto placed=transform(a,pose);
+            for(auto& b:target->second)
+                if(overlaps(placed,transform(b,matrix))) return true;
+        }
+    }
+    return false;
+}
 bool Mission::canPlace(unsigned i,float x,float y,float z) const {
     if(phase!=Phase::Planning || !available(i) || !std::isfinite(x+y+z)) return false;
     // Keep native gadget sockets even where the environment lacks a box.
@@ -170,7 +228,9 @@ bool Mission::canPlace(unsigned i,float x,float y,float z) const {
         float clearance=layout[i].kind=="U0197A" && breakable(other.kind)?30.f:38.f;
         if(std::abs(other.z-z)<32 && std::hypot(other.x-x,other.y-y)<clearance) return false;
     }
-    return true;
+    auto candidate=layout[i];
+    candidate.x=x;candidate.y=y;candidate.z=z;
+    return !obstructed(i,candidate);
 }
 bool Mission::place(unsigned i,float x,float y,float z){
     if(!canPlace(i,x,y,z)) return false;
@@ -186,7 +246,9 @@ bool Mission::place(unsigned i,float x,float y,float z){
                 child.x=x+65.101f*dx/d;
                 child.y=y+65.101f*dy/d;
                 child.z=z+17.582f;
-                child.angle=.471f;
+                // Only the original tilted passenger uses the rocker axis.
+                // A passenger already turned in inventory carries a Z yaw.
+                if(std::abs(child.az)<.001f) child.angle=.471f;
             }
         }
         child.visible=!world.actors[j].invisible;
@@ -204,24 +266,31 @@ bool Mission::editable(unsigned i) const {
     auto& k=layout[i].kind;
     return k=="OG0004" || available(i);
 }
-void Mission::select(unsigned i){
-    if(phase!=Phase::Planning || !editable(i)) return;
+bool Mission::select(unsigned i,unsigned quarters){
+    if(phase!=Phase::Planning || !editable(i) || quarters<1 || quarters>3) return false;
     if(layout[i].kind=="OG0004"){
         world.actors[i].pending=true;
         emit(Cue::Click);
     } else {
         auto& a=layout[i];
+        auto next=a;
+        next.angle=turn*((direction(a)+quarters)%4);
+        next.ax=next.ay=0;next.az=1;
+        if(a.visible && obstructed(i,next)) return false;
         for(unsigned j=0;j<world.count;++j) if(world.actors[j].parent==i){
             auto& child=layout[j];
             float x=child.x-a.x,y=child.y-a.y;
-            child.x=a.x+y;child.y=a.y-x;
-            child.angle=turn*((direction(child)+1)%4);
+            for(unsigned n=0;n<quarters;++n){
+                float old=x;x=y;y=-old;
+            }
+            child.x=a.x+x;child.y=a.y+y;
+            child.angle=turn*((direction(child)+quarters)%4);
             child.ax=child.ay=0;child.az=1;objects[j]=child;
         }
-        a.angle=turn*((direction(a)+1)%4);
-        a.ax=a.ay=0;a.az=1;
+        a=next;
         emit(Cue::Rotate);
     }
+    return true;
 }
 void Mission::apply(const World& plan){
     if(phase!=Phase::Planning) return;

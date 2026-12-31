@@ -95,6 +95,35 @@ int main(int argc,char** argv){
             std::vector<engine::Instance> list;
             for(unsigned i=0;i<w->count;++i) list.emplace_back(w->actors[i]);
             engine::Mission m(*w,list);
+            if(lesson==2){
+                engine::Scene scene({*disk},nullptr);
+                unsigned lift=w->count,button=w->count;
+                for(unsigned i=0;i<w->count;++i){
+                    if(list[i].visible) scene.load(list[i].kind);
+                    if(list[i].kind=="U0188") lift=i;
+                    if(list[i].kind=="U0045") button=i;
+                }
+                CHECK(lift<w->count && button<w->count);
+                auto copy=std::make_unique<engine::World>(*w);
+                auto placed=list;
+                engine::Mission plan(*copy,placed,&scene);
+                // 60 units apart clears the old center check, but intersects the outlet.
+                CHECK(plan.hasFloor(-10,-40,0));
+                CHECK(!plan.canPlace(button,-10,-40,0));
+                CHECK(!plan.place(button,-10,-40,0) && placed[button].y==80);
+                CHECK(plan.place(button,-10,0,0));
+                CHECK(!plan.place(lift,-10,-60,0) && placed[lift].y==-100);
+                CHECK(plan.store(lift));
+                CHECK(plan.place(button,-10,-40,0));
+                CHECK(!plan.place(lift,-10,-100,0) && !placed[lift].visible);
+                CHECK(plan.place(button,60,-100,0));
+                CHECK(plan.place(lift,-10,-100,0));
+                float before=placed[lift].angle;
+                CHECK(!plan.select(lift));
+                plan.reset();
+                CHECK(placed[lift].angle==before);
+                CHECK(plan.select(lift,3));
+            }
             if(lesson>1){
                 m.run();CHECK(m.state()==engine::Phase::Planning);
                 const char* routes[]={"","","U0045 U0188","U0175 U0204","U0078 U0074 U0027"};

@@ -55,10 +55,10 @@ void Toolbox::contextAction(int action){
     unsigned id=mission.inventory()[selected];
     invalid=false;
     switch(action){
-        case 0: for(int n=0;n<3;++n) mission.select(id);break;
-        case 1: mission.select(id);break;
+        case 0: invalid=!mission.select(id,3);break;
+        case 1: invalid=!mission.select(id);break;
         case 2:
-            if(!mission.reverse(id)){mission.select(id);mission.select(id);}
+            if(!mission.reverse(id)) invalid=!mission.select(id,2);
             break;
         case 3:
             route.clear();linkMode=true;
@@ -133,8 +133,9 @@ void Toolbox::handle(const hal::Input& raw,const Matrix& v){
     }
     if(in.remove){
         if(mission.store(id)) selected=int(std::find(items.begin(),items.end(),id)-items.begin());
-    } else if(in.rotate || selected<0) mission.select(id);
-    else if(locate(in.x,in.y,v,cell) && mission.place(id,cell.x,cell.y,cell.z)) selected=-1;
+    } else if(in.rotate || selected<0){
+        if(id<objects.size()) invalid=!mission.select(id);
+    } else if(locate(in.x,in.y,v,cell) && mission.place(id,cell.x,cell.y,cell.z)) selected=-1;
     else invalid=true;
 }
 }
