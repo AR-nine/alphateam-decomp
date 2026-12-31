@@ -24,6 +24,9 @@ class Hud {
     std::vector<Vertex> panels,letters;
     void text(float,float,float,unsigned,const std::string&);
 public:
+    // Optional FNT2 ink bounds for frame verification, in HUD coordinates.
+    std::vector<Rect>* textBounds=nullptr;
+    void pointer(){picture("CURSOR_SELECT.TGA",576*(1+cursorX)-14,360*(1-cursorY)-14,28,28);}
     Layout layout;
     Catalog catalog;
     void centered(Rect,float,unsigned,const std::string&);

@@ -9,5 +9,5 @@ struct IVideoPlayer {
     virtual unsigned count() const=0;
 };
 std::unique_ptr<IVideoPlayer> video(const std::filesystem::path&);
-bool intro(Host&,IVideoPlayer&,bool sample);
+bool intro(Host&,IVideoPlayer&,bool sample,bool verify=false);
 }

@@ -55,6 +55,7 @@ void Hud::chrome(){
     skin.clear();
 }
 void Hud::text(float x,float baseline,float height,unsigned color,const std::string& s){
+    float left=1e6f,top=1e6f,right=-1e6f,bottom=-1e6f;
     float k=height/30;
     for(unsigned char ch:s){
         if(ch<33 || unsigned(86+18*(ch-32))>font.size){x+=height*.45f;continue;}
@@ -64,10 +65,16 @@ void Hud::text(float x,float baseline,float height,unsigned color,const std::str
         int bearing=half(p+8),w=half(p+10)+bearing;
         // FNT2 stores ascent and descent separately. Crop neither descenders nor accents.
         int h=ascent+half(p+6);
+        if(textBounds && w>0 && h>0){
+            left=std::min(left,x-bearing*k);right=std::max(right,x+(w-bearing)*k);
+            top=std::min(top,std::round(baseline)-ascent*k);
+            bottom=std::max(bottom,std::round(baseline)+(h-ascent)*k);
+        }
         if(w>0 && h>0) quad(half(p+16)?extended:letters,x-bearing*k,std::round(baseline)-ascent*k,w*k,h*k,
             color,(u+.35f)/256.f,(v+.35f)/256.f,(w-.7f)/256.f,(h-.7f)/256.f);
         x+=half(p+12)*k;
     }
+    if(textBounds && right>left) textBounds->push_back({left,top,right-left,bottom-top});
 }
 void Hud::console(bool go,bool enabled){
     // GUI.TGA: two steel end caps, a vertical display strip and four lamps.
@@ -340,7 +347,7 @@ void Hud::wires(const Mission& m,const Toolbox& box,const std::vector<Instance>&
 }
 void Hud::centered(Rect r,float size,unsigned color,const std::string& label){
     float width=0;
-    for(unsigned char c:label) width+=c<33?13.5f:half(font.data+86+18*(c-33)+12);
+    for(unsigned char c:label) width+=c<33 || unsigned(86+18*(c-32))>font.size?13.5f:half(font.data+86+18*(c-33)+12);
     float scale=std::min(size/30.f,(r.w-6)/std::max(1.f,width));
     if(scale>0) text(r.x+(r.w-width*scale)/2,r.y+r.h/2+scale*10,scale*30,color,label);
 }

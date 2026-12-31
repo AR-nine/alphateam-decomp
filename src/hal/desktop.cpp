@@ -272,7 +272,14 @@ public:
         std::printf("Shaders ready\n");
         rescan();
         sound=SDL_Init(0x10)==0 && Mix_OpenAudio(22050,0x8010,2,512)==0;
-        if(sound){Mix_ReserveChannels(3);Mix_Volume(0,32);}
+        if(sound){
+            // Reserve the score, speech and ambience separately. Simultaneous
+            // agent steps must not exhaust the default five free channels.
+            int channels=Mix_AllocateChannels(64);
+            Mix_ReserveChannels(3);
+            Mix_Volume(0,32);
+            std::printf("Mixer effect channels=%d\n",channels-3);
+        }
         std::printf("Mixer %s\n",sound?"ready":SDL_GetError());
     }
     ~Desktop() override {

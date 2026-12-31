@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <stdexcept>
 namespace hal {
-bool intro(Host& host,IVideoPlayer& clip,bool sample){
+bool intro(Host& host,IVideoPlayer& clip,bool sample,bool verify){
     using Clock=std::chrono::steady_clock;
     std::vector<Vertex> quad;
     for(int c:{0,1,3,0,3,2}){
@@ -24,6 +24,7 @@ bool intro(Host& host,IVideoPlayer& clip,bool sample){
     double fallbackOffset=0;
     for(;;){
         auto input=host.poll();
+        if(verify && shown && last>=300) input.activate=true;
         if(input.quit) return false;
         if(input.activate || input.menu || input.click || input.pad.hit(South) || input.pad.hit(Start) || input.pad.hit(East)) break;
         auto elapsed=std::chrono::duration<double>(Clock::now()-start).count();
@@ -46,7 +47,7 @@ bool intro(Host& host,IVideoPlayer& clip,bool sample){
             if(i) host.upload(texture,image);
             host.begin({});
             host.overlay(texture,quad);
-            if(sample) host.capture("intro.bmp");
+            if(sample || (verify && i>=300)) host.capture("intro.bmp");
             host.present();
             if(shown==1) std::printf("First presentation after index %.1f ms\n",
                 std::chrono::duration<double,std::milli>(Clock::now()-opened).count());

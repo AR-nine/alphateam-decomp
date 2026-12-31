@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <stdexcept>
 #include <thread>
+#include "verification.hpp"
 
 int main(int argc,char** argv) try {
     const bool reel=argc>1 && std::strcmp(argv[1],"--reel-test")==0;
@@ -40,6 +41,9 @@ int main(int argc,char** argv) try {
     bool explicitRoot=argc>first && !isPuzzle(upper(argv[first]));
     std::setvbuf(stdout,nullptr,_IONBF,0);
     namespace fs=std::filesystem;
+    Verification verify;
+    verify.enabled=argc==1 && std::getenv("ALPHA_VERIFY") && std::strcmp(std::getenv("ALPHA_VERIFY"),"1")==0 && fs::current_path().filename()=="audit_1to1";
+    if(verify.enabled && fs::exists("save.json")) throw std::runtime_error("Verification requires a fresh directory");
     fs::path root="extracted_game";
     if(!explicitRoot && !fs::is_directory(root)){
         auto base=fs::absolute(argv[0]).parent_path();
@@ -88,7 +92,7 @@ int main(int argc,char** argv) try {
 #endif
     fs::path savePath;
     if(host && !preview && !tour && !smoke && !showcase){
-        savePath=fs::u8path(host->profilePath());
+        savePath=verify.enabled?fs::absolute("save.json"):fs::u8path(host->profilePath());
         std::string bytes;
         bool ok=!savePath.empty() && hal::readProfile(savePath,bytes);
         if(ok && bytes.empty()){
@@ -120,7 +124,7 @@ int main(int argc,char** argv) try {
         auto before=std::chrono::steady_clock::now();
         if(auto movie=hal::video(root/"lmiintro.avi")){
             std::printf("AVI index %.1f ms frames=%u\n",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-before).count(),movie->count());
-            if(!hal::intro(*host,*movie,preview && !playback)) return preview?2:0;
+            if(!hal::intro(*host,*movie,preview && !playback,verify.enabled)) return preview?2:0;
             if(preview) return 0;
         }else if(preview) throw std::runtime_error("Missing IV50 decoder or invalid AVI");
     }
@@ -128,6 +132,7 @@ int main(int argc,char** argv) try {
     unsigned demoIndex=0;
     for(;;){
         if(host) host->clearScene();
+        verify.frames=verify.plans=0;verify.started=false;
         auto levelName=levels[current].c_str();
         engine::World world{};
         if(!world.parse(resources.get("Etc.pac",levelName))){
@@ -302,10 +307,12 @@ int main(int argc,char** argv) try {
         auto objectiveVoice=resources.get("Locale_en.pac",(engine::Catalog::id(levelName)+"_EN.DDS").c_str());
         auto explain=[&](){
             goalUntil=Clock::now()+std::chrono::seconds(12);
-            if(objectiveVoice) host->narration(objectiveVoice);
+            bool played=objectiveVoice && host->narration(objectiveVoice);
+            if(verify.enabled) std::printf("objective %s bytes=%u audio=%d\n",levelName,unsigned(objectiveVoice.size),int(played));
         };
         unsigned showcaseTick=0;
         auto drawScene=[&](){
+            if(verify.enabled){verify.bounds.clear();hud->textBounds=&verify.bounds;}
             auto status="LEGO Alpha Team - "+engine::Catalog::utf8(hud->catalog.mission(levelName,profile.russian));
             if(status!=lastTitle){host->title(status.c_str());lastTitle=status;}
             hud->debug=debug;
@@ -397,7 +404,7 @@ int main(int argc,char** argv) try {
             host->present();
         };
         auto fadeOut=[&](){
-            if(automatic || tour || showcase) return;
+            if(automatic || tour || showcase || verify.enabled) return;
             for(int i=1;i<=8;++i){
                 drawScene();
                 if(menu.open) hud->menu(menu,muted);
@@ -497,6 +504,11 @@ int main(int argc,char** argv) try {
                     }
                     if(reel) host->capture((levels[current]+(ending?"-ending":"-scene")+std::to_string(index)+".bmp").c_str());
                     host->present();
+                    if(verify.enabled && reelTick>=std::min(dialog?75u:(Verification::sample(levelName) || credits?45u:0u),duration-1)){
+                        if(credits) verify.shot(*host,"credits");
+                        else if(dialog) verify.shot(*host,clips[index].name+"-subtitle");
+                        break;
+                    }
                     if(reel) break;
                     std::this_thread::sleep_for(std::chrono::milliseconds(8));
                     reelTick=unsigned(std::chrono::duration<double>(Clock::now()-clock).count()*60);
@@ -515,6 +527,7 @@ int main(int argc,char** argv) try {
                 std::printf("reel complete %s\n",levelName);
                 return 0;
             }
+            if(verify.enabled && credits) verify.returned=true;
             selectLevel("MM.PUZ",Screen::Headquarters);
         }
         while(!page && (!automatic || world.ticks<(shots?800u:300u))){
@@ -527,6 +540,13 @@ int main(int argc,char** argv) try {
             hal::Input frameInput{};
             if(host){
                 auto input=host->poll();
+                if(verify.enabled){
+                    verify.input(input,panel.screen,menu.open,*hud,hq,scene,objects);
+                    if(panel.screen==Screen::Game && !verify.started && ++verify.plans==4){
+                        verify.prepare(*mission,resources,objects,world.training,levelName);
+                        input.activate=verify.started=true;
+                    }
+                }
                 if(padPreview){
                     input.usingPad=true;
                     input.pad={};
@@ -550,6 +570,7 @@ int main(int argc,char** argv) try {
                 input.x/=scale;input.y/=scale;
                 if(panel.screen==Screen::Settings){
                     if(settings.update(input,profile,*host)){
+                        if(verify.enabled) std::printf("settings tab=%d russian=%d\n",settings.tab,int(profile.russian));
                         host->configure(profile.options,profile.volume);
                         persist();
                     }
@@ -715,6 +736,7 @@ int main(int argc,char** argv) try {
                     }else{
                         if(pick==2){selectLevel("MM.PUZ",Screen::Headquarters);break;}
                         if(state==Screen::Victory && pick==0){
+                            if(verify.enabled) std::printf("won %s stars=%zu\n",levelName,profile.stars.size());
                             if(sequence.endGame){selectLevel("CREDITS.PUZ",Screen::Game);break;}
                             auto next=engine::successor(levels,levelName);
                             selectLevel(next,next=="MM.PUZ"?Screen::Headquarters:Screen::Brief);break;
@@ -734,6 +756,17 @@ int main(int argc,char** argv) try {
                         soundtrack();
                         drawScene();
                         if(panel.screen!=Screen::Game) hud->panel(panel,levelName,muted,enhanced,objects);
+                        if(verify.enabled){
+                            if(state==Screen::Headquarters && verify.returned && verify.frames==12){
+                                verify.shot(*host,"final");
+                                return profile.stars.size()==51?0:4;
+                            }
+                            if(state==Screen::Headquarters && verify.frames==14){
+                                hud->pointer();
+                                verify.shot(*host,"hq");
+                            }
+                            if(panel.screen==Screen::Brief && Verification::sample(levelName)) verify.shot(*host,levels[current]+"-brief");
+                        }
                         if(showcase){
                             if(state==Screen::Headquarters && !showcaseTick){
                                 host->capture("hq.bmp");present();showcaseTick=385;continue;
@@ -788,6 +821,7 @@ int main(int argc,char** argv) try {
                         soundtrack();
                         drawScene();
                         hud->menu(menu,muted);
+                        if(verify.enabled) verify.shot(*host,"missions");
                         present();
                         std::this_thread::sleep_for(std::chrono::milliseconds(16));
                         continue;
@@ -879,8 +913,24 @@ int main(int argc,char** argv) try {
                 }
             }
             if(host){
+                if(verify.enabled && verify.started && world.ticks%(Verification::sample(levelName)?20:150) && director.elapsed!=director.closeStart+32) continue;
                 soundtrack();
                 drawScene();
+                if(verify.enabled && Verification::sample(levelName)){
+                    if(!verify.started && verify.plans==3){
+                        goalUntil=Clock::time_point::min();
+                        for(unsigned j=0;j<mission->inventory().size();++j){
+                            toolbox.selected=int(j);
+                            auto p=toolbox.anchor(orbit.view());
+                            if(!p.valid || std::abs(p.x)>.83f || std::abs(p.y)>.62f) continue;
+                            drawScene();
+                            if(hud->popup.w>0){verify.shot(*host,levels[current]+"-context");break;}
+                        }
+                        toolbox.selected=-1;
+                    }
+                    if(mission->state()==engine::Phase::Complete && director.elapsed==director.closeStart+32)
+                        verify.shot(*host,levels[current]+"-victory");
+                }
                 if(tour && !visited && world.ticks==3){
                     menu.filter(0,current);
                     hud->menu(menu,muted);
@@ -1039,7 +1089,7 @@ int main(int argc,char** argv) try {
                     page=1;break;
                 }
             }
-            std::this_thread::sleep_until(start+std::chrono::nanoseconds(world.ticks*1000000000LL/60));
+            if(!verify.enabled) std::this_thread::sleep_until(start+std::chrono::nanoseconds(world.ticks*1000000000LL/60));
         }
         if(page){
             if(host) host->narration({});
