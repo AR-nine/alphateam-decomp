@@ -135,7 +135,14 @@ int main(int argc,char** argv){
             }
             m.run();
             CHECK(m.state()==engine::Phase::Running);
-            for(int t=0;t<300;++t) m.tick();
+            for(int t=0;t<300;++t){
+                m.tick();
+                if(lesson==2){
+                    auto actor=std::find_if(list.begin(),list.end(),[](auto& o){return o.kind=="T0012";});
+                    CHECK(actor!=list.end() && actor->x<=-57.99f);
+                    if(m.state()==engine::Phase::Complete) CHECK(std::abs(actor->x+58)<.01f);
+                }
+            }
             std::printf("%s lesson=%u state=%d\n",key.c_str(),lesson,int(m.state()));
             CHECK(m.state()==engine::Phase::Complete && !m.consume(engine::Cue::Fail));
         }

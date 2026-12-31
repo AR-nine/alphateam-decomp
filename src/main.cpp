@@ -189,7 +189,8 @@ int main(int argc,char** argv) try {
             std::string solved=levelName;
             auto dot=solved.rfind('.');
             engine::World plan{};
-            if(solved.find("_SOLVED")==solved.npos && plan.parse(resources.get("Etc.pac",solved.insert(dot,"_SOLVED").c_str())))
+            if(shots && world.training) verify.prepare(*mission,resources,objects,world.training,levelName);
+            else if(solved.find("_SOLVED")==solved.npos && plan.parse(resources.get("Etc.pac",solved.insert(dot,"_SOLVED").c_str())))
                 mission->apply(plan);
             mission->run();
         }

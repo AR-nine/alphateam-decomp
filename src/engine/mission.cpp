@@ -801,7 +801,11 @@ void Mission::aim(Walker& w,unsigned target){
             layout[w.node].kind.c_str(),b.kind.c_str(),a.x,a.y,a.z,b.x,b.y,b.z,w.supported);
     w.distance=w.corner?std::hypot(w.viaX-a.x,w.viaY-a.y):std::hypot(b.x-a.x,b.y-a.y);
     float speed=layout[w.node].kind=="U0181" || layout[w.node].kind=="U0184"?13.f:(w.jump?10.f:7.5f);
-    w.duration=std::max(1u,unsigned(std::ceil(w.distance/speed)));
+    // Keep the departure schedule measured between logical nodes, even
+    // when the operator's feet stop short of the switch pivot.
+    float timedDistance=source.kind=="U0045" && !w.corner && !w.jump ?
+        std::hypot(b.x-source.x,b.y-source.y):w.distance;
+    w.duration=std::max(1u,unsigned(std::ceil(timedDistance/speed)));
     if(!w.jump && !w.corner && w.distance>1 && std::abs(b.z-a.z)>76 && std::abs(b.z-a.z)<=180){
         for(auto& ladder:layout){
             if(!ladder.visible || (ladder.kind!="OG0040" && ladder.kind!="OG0042")) continue;
@@ -995,6 +999,13 @@ std::array<float,4> Mission::path(const Walker& w,float t) const {
         z=std::clamp((distance-base)/height,0.f,1.f);
         xy=(distance-z*height)/w.distance;
         if(z>0 && z<1) climb=z;
+    }
+    // The switch node is at the pivot, behind the push plate. Stop at
+    // arm's reach on the incoming lane, retaining the authored trigger tick.
+    if(!w.corner && !w.jump && w.supported>=1 && b.kind=="U0045" &&
+       layout[w.id].kind.rfind("T001",0)==0){
+        float distance=std::hypot(b.x-w.x,b.y-w.y);
+        if(distance>0) xy*=std::max(0.f,1-48.f/distance);
     }
     return {w.x+((w.corner?w.viaX:b.x)-w.x)*xy,w.y+((w.corner?w.viaY:b.y)-w.y)*xy,
             level+(b.z-w.z)*z+(w.jump?480*flight*(1-flight):0),climb};
