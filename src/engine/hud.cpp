@@ -482,16 +482,16 @@ void Hud::settings(const Settings& s,const hal::Host& host){
     const char* en[]={"Deadzone","Stick speed","Mouse speed","Invert X","Invert Y","Scan devices",
         "Cursor left","Cursor right","Cursor up","Cursor down","Orbit left","Orbit right","Tilt up","Tilt down",
         "Zoom out","Zoom in","Select / place","Remove","Rotate","Link","Polarity","Start / stop","Reset","Next agent","Pause",
-        "Resolution","Window mode","VSync","MSAA (restart)","Fog distance","Shadows","Particles","UI scale","Scene effects",
+        "Resolution","Window mode","VSync","MSAA (restart)","Fog distance","Shadows","Particles","UI scale","Scene effects","Show FPS","FPS limit",
         "Master","Music","Sound effects","Video","Language","Mute music"};
     const char* ru[]={"Мёртвая зона","Стики","Мышь","Инверсия X","Инверсия Y","Пересканировать",
         "Курсор влево","Курсор вправо","Курсор вверх","Курсор вниз","Орбита влево","Орбита вправо","Наклон вверх","Наклон вниз",
         "Отдалить","Приблизить","Выбрать / поставить","Убрать","Повернуть","Соединить","Полярность","Пуск / стоп","Сброс","Следующий агент","Пауза",
-        "Разрешение","Режим окна","VSync","MSAA (перезапуск)","Дальность тумана","Тени","Частицы","Масштаб интерфейса","Эффекты сцены",
+        "Разрешение","Режим окна","VSync","MSAA (перезапуск)","Дальность тумана","Тени","Частицы","Масштаб интерфейса","Эффекты сцены","Показать FPS","Лимит FPS",
         "Общая","Музыка","Эффекты","Видео","Язык","Без музыки"};
     auto toggle=[&](bool on){return on?tr("ВКЛ","ON"):tr("ВЫКЛ","OFF");};
     for(int j=0;j<s.rows();++j){
-        int x=36+j/13*540,y=132+j%13*32,k=j+(s.tab==0?0:s.tab==1?25:34);
+        int x=36+j/13*540,y=132+j%13*32,k=j+(s.tab==0?0:s.tab==1?25:36);
         if(j==s.row) plate(x,y,532,32,true);
         text(x+14,y+22,18,j==s.row?gold:white,tr(ru[k],en[k]));
         std::string value;
@@ -506,11 +506,13 @@ void Hud::settings(const Settings& s,const hal::Host& host){
             else if(b<550) value=std::string("Pad ")+buttons[b-520];
             else value=std::string(axes[(b-550)/2])+(b%2?"+":"-");
         }else if(k==33) value=toggle(p.effects);
-        else if(k==34) value=std::to_string(p.volume)+"%";
-        else if(k==38) value=p.russian?"RU":"EN";
-        else if(k==39) value=toggle(p.mute);
+        else if(k==34) value=toggle(p.options.v[ShowFps]);
+        else if(k==35) value=p.options.fps()?std::to_string(p.options.fps()):tr("Без лимита","Unlimited");
+        else if(k==36) value=std::to_string(p.volume)+"%";
+        else if(k==40) value=p.russian?"RU":"EN";
+        else if(k==41) value=toggle(p.mute);
         else {
-            int option=k<5?Dead+k:k<33?k-25:Music+k-35;
+            int option=k<5?Dead+k:k<33?k-25:Music+k-37;
             int v=p.options.v[option];
             if(option==Resolution) value=std::to_string(Options::widths[v])+" x "+std::to_string(Options::heights[v]);
             else if(option==Mode) value=v==0?tr("Оконный","Window"):v==1?tr("Без рамки","Borderless"):tr("Полный экран","Fullscreen");
@@ -540,6 +542,13 @@ void Hud::settings(const Settings& s,const hal::Host& host){
     text(42,688,17,white,s.capture?tr("Клавиша, кнопка или ось    Esc отменить","Key, button or axis    Esc cancel"):
         tr("ЛКМ / ПКМ   Изменить     ПКМ   Снять назначение     LB / RB   Вкладки","Left / right click   Adjust     Right click   Unbind     LB / RB   Tabs"));
     chrome();flush();
+}
+void Hud::fps(unsigned rate){
+    panels.clear();letters.clear();extended.clear();
+    quad(panels,999,58,136,32,0x001d31,0,0,0,0,.82f);
+    renderer.overlay(0,panels);
+    centered({999,58,136,32},20,0xffffb2,rate?std::to_string(rate)+" FPS":"-- FPS");
+    flush();
 }
 void Hud::fade(float opacity){
     panels.clear();

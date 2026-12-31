@@ -2,6 +2,7 @@
 #include "engine/menu.hpp"
 #include "hal/avi.hpp"
 #include "hal/host.hpp"
+#include "engine/frame_clock.hpp"
 #include <sstream>
 #include <fstream>
 #include <algorithm>
@@ -13,6 +14,17 @@ static void check(bool value){
 }
 int main(){
     using namespace engine;
+    for(int rate:hal::Options::rates){
+        FrameClock clock;
+        auto origin=FrameClock::Time{};
+        clock.configure(rate,origin);
+        if(!rate){clock.presented(origin);check(clock.next==origin);continue;}
+        for(int frame=0;frame<rate;++frame) clock.presented(clock.next);
+        check(std::abs(std::chrono::duration<double>(clock.next-origin).count()-1)<.00001);
+        check(std::abs(int(clock.rate)-rate)<=2);
+        clock.presented(origin+std::chrono::seconds(5));
+        check(clock.next>=origin+std::chrono::seconds(5));
+    }
     for(auto [w,h]:{std::pair{800,600},{1920,1080},{2560,1080},{720,960}}){
         auto f=hal::DisplayFit::fit(w,h,100);
         check(std::abs(w*f.x/(h*f.y)-4.f/3)<.0001f);

@@ -19,6 +19,16 @@ int main(){
     for(auto bad:{"ALPHA 8 0 50 1 0 0 END","ALPHA 1 0 200 1 0 0 END","ALPHA 1 0 50 1 0 1 M1010.PUZ 1"})
         check(!q.decode(bad) && q.encode()==data);
     check(data.front()=='{' && data.find("\"stars\": 2")!=std::string::npos);
+    auto legacy=data;
+    legacy.erase(legacy.find(", 0, 4]"),6);
+    check(q.decode(legacy) && q.options.fps()==60 && !q.options.v[hal::ShowFps]);
+    for(int i=0;i<7;++i){
+        Profile custom;
+        custom.options.v[hal::ShowFps]=1;
+        custom.options.v[hal::FrameLimit]=i;
+        check(q.decode(custom.encode()) && q.options.fps()==hal::Options::rates[i] && q.options.v[hal::ShowFps]);
+    }
+    check(q.decode(data));
     Profile old;
     check(old.legacy("ALPHA 1 0 25 0 1 2 M1010.PUZ 1 M3010.PUZ 1 END") && old.encode()==data);
     check(!old.legacy("ALPHA 1 0 50 1 0 1 M1010.PUZ 1"));

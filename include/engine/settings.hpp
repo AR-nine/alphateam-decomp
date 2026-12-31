@@ -5,7 +5,7 @@ namespace engine {
 struct Settings {
     int tab=0,row=0,device=0;
     bool capture=false,armed=false,exit=false;
-    int rows() const {return tab==0?25:tab==1?9:6;}
+    int rows() const {return tab==0?25:tab==1?11:6;}
     static float axis(const hal::Pad& p,int n){
         float axes[]={p.lx,p.ly,p.rx,p.ry,p.lt,p.rt};
         return axes[n/2]*(n%2?1:-1);
@@ -62,9 +62,9 @@ struct Settings {
             if(row==4){p.russian=!p.russian;return true;}
             if(row==5){p.mute=!p.mute;return true;}
         }
-        int k=!tab?Dead+row:tab==1?row:Music+row-1;
+        int k=!tab?Dead+row:tab==1?(row<8?row:ShowFps+row-9):Music+row-1;
         int& n=o.v[k];
-        n+=dir*(Options::high[k]<5?1:5);
+        n+=dir*(k==FrameLimit || Options::high[k]<5?1:5);
         if(n>Options::high[k]) n=Options::low[k];
         if(n<Options::low[k]) n=Options::high[k];
         return true;

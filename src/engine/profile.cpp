@@ -84,8 +84,11 @@ bool jsonProfile(const std::string& data,Profile& p){
         else if(key=="options" || key=="bindings"){
             auto array=[&](auto& a){
                 if(!in.take("[")) return false;
-                for(unsigned i=0;i<a.size();++i)
+                for(unsigned i=0;i<a.size();++i){
+                    // Profiles written before the FPS controls have 16 options.
+                    if(key=="options" && i==hal::ShowFps && in.take("]")) return true;
                     if((i && !in.take(",")) || !in.number(a[i])) return false;
+                }
                 return in.take("]");
             };
             if(!(key=="options"?array(p.options.v):array(p.options.bindings)) || !p.options.valid()) return false;

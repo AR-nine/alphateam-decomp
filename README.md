@@ -1,5 +1,9 @@
 # alphateam-decomp
 
+## Frame rate
+
+In Settings → Video, turn on **Show FPS** or set **FPS limit** to 20, 24, 30, 40, 60, 90 or Unlimited. The default is 60 with the counter off. Both options are saved in the local profile. VSync and the driver may impose a lower limit. The counter measures presented frames. Simulation runs at 60 Hz, so higher rates may repeat a pose. The AVI intro uses its own media clock.
+
 ## Windows campaign verification
 
 See [the verification report in Russian](VERIFY_1TO1_REPORT.md) and the [earlier behavior audit](docs/PARITY_AUDIT.ru.md). All 51 solutions now finish on the same tick after import, minimal edits or rebuilding the layout through planning commands. No untouched or empty campaign layout wins in the 600-tick test. These are engine regression checks, not a comparison against a running copy of the 2000 executable.

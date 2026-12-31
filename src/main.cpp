@@ -1,4 +1,5 @@
 #include "engine/director.hpp"
+#include "engine/frame_clock.hpp"
 #include "engine/gamepad.hpp"
 #include "engine/hq.hpp"
 #include "engine/hud.hpp"
@@ -115,6 +116,18 @@ int main(int argc,char** argv) try {
         }
 #endif
         host->configure(profile.options,profile.volume);
+    }
+    const char* fpsProbe=shots?std::getenv("ALPHA_TEST_FPS"):nullptr;
+    if(fpsProbe && host){
+        auto& o=profile.options;
+        auto rates=hal::Options::rates;
+        int index=0;
+        while(index<7 && std::to_string(rates[index])!=fpsProbe) ++index;
+        if(index==7) throw std::runtime_error("Unsupported FPS test rate");
+        o.v[hal::FrameLimit]=index;
+        o.v[hal::ShowFps]=1;
+        o.v[hal::Vsync]=0;
+        host->configure(o,profile.volume);
     }
     auto persist=[&](){
         if(!savePath.empty() && !hal::writeProfile(savePath,profile.encode())) std::fprintf(stderr,"Cannot save profile\n");
@@ -404,10 +417,24 @@ int main(int argc,char** argv) try {
         };
         Clock::time_point pauseStart=Clock::now();
         int fadeFrames=0;
+        engine::FrameClock frames;
+        const bool paced=host && ((!automatic && !tour && !verify.enabled && !showcase) || fpsProbe);
+        auto swap=[&](){
+            if(paced){
+                frames.configure(profile.options.fps(),Clock::now());
+                if(profile.options.v[hal::ShowFps]){
+                    host->scaleOverlay(true);
+                    hud->fps(frames.rate);
+                }
+                std::this_thread::sleep_until(frames.next);
+            }
+            host->present();
+            if(paced) frames.presented(Clock::now());
+        };
         auto present=[&](){
             if(!automatic && !tour && !showcase && fadeFrames<12)
                 hud->fade(1.f-++fadeFrames/12.f);
-            host->present();
+            swap();
         };
         auto fadeOut=[&](){
             if(automatic || tour || showcase || verify.enabled) return;
@@ -416,8 +443,7 @@ int main(int argc,char** argv) try {
                 if(menu.open) hud->menu(menu,muted);
                 else if(panel.screen!=Screen::Game) hud->panel(panel,levelName,muted,enhanced,objects);
                 hud->fade(i/8.f);
-                host->present();
-                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                swap();
             }
             fadeFrames=0;
         };
@@ -509,14 +535,14 @@ int main(int argc,char** argv) try {
                         hud->caption(levelName);
                     }
                     if(reel) host->capture((levels[current]+(ending?"-ending":"-scene")+std::to_string(index)+".bmp").c_str());
-                    host->present();
+                    swap();
                     if(verify.enabled && reelTick>=std::min(dialog?75u:(Verification::sample(levelName) || credits?45u:0u),duration-1)){
                         if(credits) verify.shot(*host,"credits");
                         else if(dialog) verify.shot(*host,clips[index].name+"-subtitle");
                         break;
                     }
                     if(reel) break;
-                    std::this_thread::sleep_for(std::chrono::milliseconds(8));
+                    if(!paced) std::this_thread::sleep_for(std::chrono::milliseconds(8));
                     reelTick=unsigned(std::chrono::duration<double>(Clock::now()-clock).count()*60);
                 }
                 host->narration({});
@@ -536,6 +562,7 @@ int main(int argc,char** argv) try {
             if(verify.enabled && credits) verify.returned=true;
             selectLevel("MM.PUZ",Screen::Headquarters);
         }
+        start=Clock::now();
         while(!page && (!automatic || world.ticks<(shots?800u:300u))){
             if(!spoken && host && !automatic && !tour && !showcase && !menu.open && panel.screen==Screen::Game){
                 spoken=true;
@@ -585,7 +612,7 @@ int main(int argc,char** argv) try {
                     }
                     if(settings.exit){panel.show(Screen::Headquarters);continue;}
                     soundtrack();drawScene();hud->settings(settings,*host);present();
-                    std::this_thread::sleep_for(std::chrono::milliseconds(12));
+
                     continue;
                 }
                 if(menu.open || panel.screen!=Screen::Game || input.usingPad) cameraDrag={};
@@ -796,7 +823,7 @@ int main(int argc,char** argv) try {
                             present();break;
                         }
                         present();
-                        std::this_thread::sleep_for(std::chrono::milliseconds(16));
+
                         continue;
                     }
                 }
@@ -832,7 +859,7 @@ int main(int argc,char** argv) try {
                         hud->menu(menu,muted);
                         if(verify.enabled) verify.shot(*host,"missions");
                         present();
-                        std::this_thread::sleep_for(std::chrono::milliseconds(16));
+
                         continue;
                     }
                     if(panel.screen!=Screen::Game) continue;
@@ -924,7 +951,28 @@ int main(int argc,char** argv) try {
                                 headless?"headless":played?"ok":"unavailable");
                 }
             }
-            if(host){
+            auto tickEnd=start+std::chrono::nanoseconds(world.ticks*1000000000LL/60);
+            if(paced){
+                auto now=Clock::now();
+                if(now>tickEnd+std::chrono::milliseconds(150)){
+                    start+=now-tickEnd;
+                    tickEnd=now;
+                }
+                frames.configure(profile.options.fps(),now);
+                soundtrack();
+                // Render only deadlines belonging to this tick. At high rates
+                // present additional views without polling or advancing physics.
+                while(frames.next<tickEnd && Clock::now()<tickEnd){
+                    std::this_thread::sleep_until(frames.next);
+                    drawScene();
+                    present();
+                }
+                if(fpsProbe && world.ticks==180){
+                    std::printf("FPS limit=%d measured=%u ticks=%u elapsed=%.3f\n",
+                        frames.limit,frames.rate,world.ticks,std::chrono::duration<double>(Clock::now()-start).count());
+                    return 0;
+                }
+            }else if(host){
                 if(verify.enabled && verify.started && world.ticks%(Verification::sample(levelName)?20:150) && director.elapsed!=director.closeStart+32) continue;
                 soundtrack();
                 drawScene();
@@ -1101,7 +1149,7 @@ int main(int argc,char** argv) try {
                     page=1;break;
                 }
             }
-            if(!verify.enabled) std::this_thread::sleep_until(start+std::chrono::nanoseconds(world.ticks*1000000000LL/60));
+            if(!verify.enabled) std::this_thread::sleep_until(tickEnd);
         }
         if(page){
             if(host) host->narration({});
