@@ -135,9 +135,38 @@ struct Director {
                 if(staged) target=stage+Vec{0,0,32};
             }
             if((elapsed<closeStart || elapsed>closeStart+length) && door && choose("DOOR_CAM",exit,true)) return;
-            if(choose("REWARD_CAM",target,true)) return;
+            // Remote locks often finish with the solver inside a laser
+            // emitter. Stage the close-up on a nearby supported vector.
+            if(!staged && door){
+                float nearest=1e9f;
+                for(auto& tile:list){
+                    if(!tile.visible || tile.kind!="U0179" || !mission.hasFloor(tile.x,tile.y,tile.z)) continue;
+                    Vec pos{tile.x,tile.y,tile.z};
+                    float d=(pos-target).length();
+                    if(d>=nearest) continue;
+                    stage=pos;nearest=d;staged=true;
+                }
+                if(staged){target=stage+Vec{0,0,32};facing=poseDirection(agent);}
+            }
+            if(choose("REWARD_CAM",target,true) && (lastEye-target).length()<320) return;
             Vec look=staged?facing:poseDirection(agent);
             Vec eye=orbit.safe(target,target+look*126+Vec{0,0,38});
+            // Test the sightline against dynamic props as well as the shell.
+            float best=-1e9f;
+            for(int j=0;j<8;++j){
+                float a=j*.78539816f;
+                Vec dir{look.x*std::cos(a)-look.y*std::sin(a),look.y*std::cos(a)+look.x*std::sin(a),0};
+                auto candidate=orbit.safe(target,target+dir*126+Vec{0,0,38});
+                auto ray=candidate-target;
+                float score=ray.length()+12*std::cos(a);
+                for(auto& o:list){
+                    if(!o.visible || &o==&agent || o.kind.empty() || o.kind[0]=='E' || o.kind=="U0179") continue;
+                    Vec delta=Vec{o.x,o.y,o.z+32}-target;
+                    float t=std::clamp(delta.dot(ray)/std::max(1.f,ray.dot(ray)),0.f,1.f);
+                    if((delta-ray*t).length()<46) score-=200;
+                }
+                if(score>best){best=score;eye=candidate;if(staged) facing=dir;}
+            }
             set(eye,target-eye,52);
             return;
         }
