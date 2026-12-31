@@ -1,7 +1,10 @@
 # alphateam-decomp
 
-The [behavior audit in Russian](docs/PARITY_AUDIT.ru.md) distinguishes 51 imported solutions from player actions. A scripted sequence using planning methods reproduced 31 solutions. Three missions completed even after removing every editable gadget.
+## Windows campaign verification
 
+See [the verification report in Russian](VERIFY_1TO1_REPORT.md) and the [earlier behavior audit](docs/PARITY_AUDIT.ru.md). All 51 solutions now finish on the same tick after import, minimal edits or rebuilding the layout through planning commands. No untouched or empty campaign layout wins in the 600-tick test. These are engine regression checks, not a comparison against a running copy of the 2000 executable.
+
+Run `ctest --test-dir build/windows --output-on-failure` with game data configured. The restart test uses an isolated temporary profile. For the accelerated desktop run, install Pillow in the Python environment, keep local game data in `../extracted_game`, and run `python tools/verify_route.py` from the repository root with a working OpenGL display and audio device. The script requires a new `build/audit_1to1` directory and creates it automatically. Move any previous album aside first. Use `python tools/verify_route.py --check` to validate an existing album and log. Keep local captures and game data out of Git.
 
 ## Perspective camera and contextual tools
 
