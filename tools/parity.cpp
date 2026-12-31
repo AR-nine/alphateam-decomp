@@ -1,6 +1,8 @@
 // Compare independent runs without opening a window or mutating a profile.
 #include "engine/mission.hpp"
 #include "hal/host.hpp"
+#include "hal/save.hpp"
+#include "engine/profile.hpp"
 #include <algorithm>
 #include <fstream>
 #include <cmath>
@@ -120,7 +122,8 @@ struct Trial {
     }
 };
 int main(int argc,char** argv){
-    if(argc!=3) return 2;
+    bool advance=argc==4 && std::string(argv[3])=="--advance";
+    if(argc!=3 && !advance) return 2;
     auto disk=hal::mount(argv[1]);
     Resources assets{*disk};
     auto archive=disk->read("Etc.pac");
@@ -131,6 +134,27 @@ int main(int argc,char** argv){
             static_cast<std::vector<std::string>*>(context)->push_back(name);
     },&names) || names.size()!=51) return 3;
     std::sort(names.begin(),names.end());
+    if(advance){
+        // One process per mission. Never consult the player's profile.
+        auto path=std::filesystem::u8path(argv[2])/"save.json";
+        std::string bytes;
+        engine::Profile profile;
+        if(!hal::readProfile(path,bytes) || (!bytes.empty() && !profile.decode(bytes))) return 8;
+        for(auto& name:names){
+            if(profile.stars.count(name)) continue;
+            Scene scene(assets,nullptr);
+            auto data=hal::member(archive,name.c_str());
+            auto plan=std::make_unique<World>();
+            if(!plan->parse(hal::member(archive,(name.substr(0,5)+"_SOLVED.PUZ").c_str()))) return 4;
+            Trial target(data,scene),player(data,scene);
+            target.mission->apply(*plan);
+            if(player.edit(target,true)!="ok" || player.run()!=int(Phase::Complete)) return 9;
+            if(!profile.award(name) || profile.award(name) || !hal::writeProfile(path,profile.encode())) return 10;
+            std::printf("saved %s %zu\n",name.c_str(),profile.stars.size());
+            return 0;
+        }
+        return profile.stars.size()==names.size()?0:11;
+    }
     if(std::adjacent_find(names.begin(),names.end())!=names.end()) return 7;
     std::ofstream out(argv[2]);
     out<<"id,stock,stock_win,imported,open,win,replay_equal,edit,edited,edited_win,turn_one,turn_wins,minimal,minimal_result,minimal_win,stock_links,import_links,empty,empty_win,removed,captive,stock_move,stock_cell_signal,import_move,import_cell_signal,empty_move,empty_cell_signal\n";
@@ -169,6 +193,7 @@ int main(int argc,char** argv){
             return t.captiveMoved && (!t.cellActivated || t.captiveMoved<t.cellActivated);
         };
         if(!same || action!="ok" || changes!="ok" || playedMinimal!=applied || played!=applied ||
+           minimal.firstWin!=win || edited.firstWin!=win ||
            noTools==int(Phase::Complete) || premature(stock) || premature(imported) ||
            premature(empty) || premature(edited) || premature(minimal) ||
            (imported.captive!="-" && (!imported.cellActivated || !imported.captiveMoved))){

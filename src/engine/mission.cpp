@@ -178,6 +178,17 @@ bool Mission::place(unsigned i,float x,float y,float z){
     for(unsigned j=0;j<world.count;++j) if(world.actors[j].parent==i){
         auto& child=layout[j];
         child.x+=x-item.x;child.y+=y-item.y;child.z+=z-item.z;
+        // Placing the rocker seats the rider at the loaded socket. Some
+        // stock layouts serialize a fully tilted arm below its own base.
+        if(item.kind=="U0206" && child.kind.rfind("T001",0)==0 && child.z<z){
+            float dx=child.x-x,dy=child.y-y,d=std::hypot(dx,dy);
+            if(d>0){
+                child.x=x+65.101f*dx/d;
+                child.y=y+65.101f*dy/d;
+                child.z=z+17.582f;
+                child.angle=.471f;
+            }
+        }
         child.visible=!world.actors[j].invisible;
         world.actors[j].stored=false;
     }
@@ -677,6 +688,12 @@ void Mission::aim(Walker& w,unsigned target){
         emit(Cue::Jump);
     }
     w.supported=w.jump?1.f:supportedWalk(a,b);
+    // A spring cannot throw a passenger uphill without horizontal limits.
+    constexpr float springReach=640.f;
+    if(w.jump && layout[w.node].kind=="U0023" && b.z>a.z){
+        float distance=std::hypot(a.x-b.x,a.y-b.y);
+        if(distance>springReach) w.supported=springReach/distance;
+    }
     // An energized receiver across a gap is the beam's destination,
     // not a second control the operator needs to reach on foot.
     if(w.supported<1 && terminal(b.kind) && world.actors[target].active){
@@ -726,6 +743,22 @@ void Mission::aim(Walker& w,unsigned target){
             w.ladder=offset/w.distance;
             w.duration+=unsigned(std::ceil(std::abs(b.z-a.z)/4));
             break;
+        }
+    }
+    // Walking cannot climb a high vertical riser by interpolating the
+    // target height over the whole lane. Stop at the upper deck's edge.
+    if(!w.jump && !w.corner && w.ladder<0 && b.z>a.z+36 && b.kind=="OG0019B" && !pushed &&
+       source.kind!="U0164" && b.kind!="U0164" && source.kind!="U0188" &&
+       b.kind!="U0188" && w.distance>1 && (!surfaces.empty() || !floors.empty())){
+        auto probe=a;
+        probe.z=b.z;
+        float upper=supportedWalk(b,probe);
+        probe=b;
+        probe.z=a.z;
+        float lower=supportedWalk(a,probe);
+        if(upper>0 && upper<1){
+            w.supported=std::min(lower,std::max(0.f,1-upper-14.f/w.distance));
+            w.wall=lower>=1-upper-.01f;
         }
     }
     if(w.jump || w.corner || w.ladder>=0 || a.z<=b.z+1 || w.distance<=1) return;
@@ -878,6 +911,7 @@ std::array<float,4> Mission::path(const Walker& w,float t) const {
     }
     float xy=t,z=w.supported<1?0.f:t,climb=-1;
     if(w.corner) z=0;
+    float flight=w.jump && w.supported>0 && w.supported<1?t/w.supported:t;
     if(w.ramp>=0) z=std::max(0.f,(t-w.ramp)/(1-w.ramp));
     float level=w.z;
     for(auto [start,end,height]:w.drops){
@@ -894,7 +928,7 @@ std::array<float,4> Mission::path(const Walker& w,float t) const {
         if(z>0 && z<1) climb=z;
     }
     return {w.x+((w.corner?w.viaX:b.x)-w.x)*xy,w.y+((w.corner?w.viaY:b.y)-w.y)*xy,
-            level+(b.z-w.z)*z+(w.jump?480*t*(1-t):0),climb};
+            level+(b.z-w.z)*z+(w.jump?480*flight*(1-flight):0),climb};
 }
 bool Mission::lessonReady() const {
     if(world.training<2) return true;

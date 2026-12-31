@@ -24,10 +24,8 @@ def check(log):
         raise ValueError("missing negative trials")
     automatic = {key for key, state in stock if state == "3"}
     print("stock completions requiring review", len(automatic), sorted(automatic))
-    # Track pre-existing auto-completions separately from verified solutions.
-    unexpected = automatic - set("1050 1060 1070 2110 2160 3050".split())
-    if unexpected:
-        raise ValueError(f"new unassisted completions {sorted(unexpected)}")
+    if automatic:
+        raise ValueError(f"unassisted campaign completions {sorted(automatic)}")
     previous = BASELINE | GAINS
     print("episode total previous current remaining")
     for ep in "1234":
