@@ -30,6 +30,10 @@ bool specialist(const std::string& agent,const std::string& k){
     if(k=="U0078" || k=="OG0053") return agent=="T0016";
     return true;
 }
+bool operatedFromSide(const std::string& k){
+    return k=="U0045" || k=="U0175" || k=="OG0019B" || k=="OG0002B" ||
+           k=="OG0017B" || terminal(k) || emitter(k);
+}
 bool contact(const std::string& k){
     return k=="OG0060" || k=="U0209" || terminal(k) || k=="OG0033" || k=="U0033" || k=="U0026" || k=="U0186" ||
            k=="U0188" || k=="U0071" || k=="U0067" || k=="U0057" || k=="U0038" ||
@@ -61,7 +65,7 @@ Mission::Mission(World& w,std::vector<Instance>& list,const Scene* geometry):wor
     // Keep individual material batches so a projecting plug does not
     // reserve the whole width of its machine.
     if(scene) for(const auto& a:list){
-        if(a.kind.empty() || a.kind[0]!='U' || solids.count(a.kind)) continue;
+        if(a.kind.empty() || (a.kind[0]!='U' && !operatedFromSide(a.kind)) || solids.count(a.kind)) continue;
         auto model=scene->model(a.kind);
         if(!model) continue;
         auto& parts=solids[a.kind];
@@ -195,7 +199,7 @@ bool Mission::obstructed(unsigned i,const Instance& item) const {
     const auto pose=item.matrix();
     for(unsigned j=0;j<layout.size();++j){
         auto& other=layout[j];
-        if(j==i || !other.visible || world.actors[j].parent==i || world.actors[i].parent==j) continue;
+        if(j==i || !other.visible || other.kind[0]!='U' || world.actors[j].parent==i || world.actors[i].parent==j) continue;
         auto target=solids.find(other.kind);
         if(target==solids.end()) continue;
         auto matrix=other.matrix();
@@ -260,6 +264,9 @@ bool Mission::place(unsigned i,float x,float y,float z){
     reset();
     emit(Cue::Place);
     return true;
+}
+bool Mission::sideControl(unsigned i) const {
+    return i<layout.size() && operatedFromSide(layout[i].kind);
 }
 bool Mission::editable(unsigned i) const {
     if(i>=world.count) return false;
@@ -803,7 +810,7 @@ void Mission::aim(Walker& w,unsigned target){
     float speed=layout[w.node].kind=="U0181" || layout[w.node].kind=="U0184"?13.f:(w.jump?10.f:7.5f);
     // Keep the departure schedule measured between logical nodes, even
     // when the operator's feet stop short of the switch pivot.
-    float timedDistance=source.kind=="U0045" && !w.corner && !w.jump ?
+    float timedDistance=operatedFromSide(source.kind) && !w.corner && !w.jump ?
         std::hypot(b.x-source.x,b.y-source.y):w.distance;
     w.duration=std::max(1u,unsigned(std::ceil(timedDistance/speed)));
     if(!w.jump && !w.corner && w.distance>1 && std::abs(b.z-a.z)>76 && std::abs(b.z-a.z)<=180){
@@ -958,9 +965,29 @@ bool Mission::ladderRoute(Walker& w,const Instance& a,const Instance& b,bool exi
             auto bend=up;bend.x=pos.x;
             if(exiting){
                 // Leave the bottom rung on the side clear of a waiting helper.
-                auto side=pos;side.x+=std::copysign(30.f,up.x-pos.x);
+                auto side=pos;
+                float sign=std::copysign(1.f,up.x-pos.x);
+                side.x+=sign*30;
                 if(!leg(side)) continue;
                 bend.x=side.x;
+                // Only widen the lane alongside the control. Both ladder
+                // landings may be narrower than the intervening passage.
+                for(auto& prop:layout){
+                    if(!prop.visible || !operatedFromSide(prop.kind) || std::abs(prop.z-side.z)>1 ||
+                       std::abs(prop.x-down.x)>10 || (prop.y-side.y)*(prop.y-up.y)>0) continue;
+                    auto near=side,far=side;
+                    float forward=std::copysign(1.f,up.y-side.y);
+                    near.y=prop.y-forward*reach(prop,0,-forward);
+                    far.y=prop.y+forward*reach(prop,0,forward);
+                    near.x=far.x=prop.x+sign*reach(prop,sign,0);
+                    if((near.y-side.y)*forward<0 || (up.y-far.y)*forward<0) continue;
+                    auto back=far;back.x=side.x;
+                    auto saved=pos;
+                    auto size=route.size();
+                    if(!leg(near) || !leg(far) || !leg(back)){
+                        pos=saved;route.resize(size);
+                    }
+                }
                 if(!leg(bend)) continue;
             }
             if(!leg(up)) continue;
@@ -972,6 +999,61 @@ bool Mission::ladderRoute(Walker& w,const Instance& a,const Instance& b,bool exi
         }
     }
     return false;
+}
+// Project the rest geometry onto the operator's approach vector.
+float Mission::reach(const Instance& device,float dx,float dy) const {
+    auto it=solids.find(device.kind);
+    if(it==solids.end()) return device.kind=="U0045"?48.f:0.f;
+    auto m=device.matrix();
+    float depth=0;
+    float x=dx*m[0]+dy*m[1],y=dx*m[4]+dy*m[5];
+    for(const auto& part:it->second){
+        if(part.hi[2]<10 || part.lo[2]>55) continue;
+        depth=std::max(depth,x*(x<0?part.lo[0]:part.hi[0])+y*(y<0?part.lo[1]:part.hi[1]));
+    }
+    return std::round(depth*100.f)*.01f+10.f*(std::abs(dx)+std::abs(dy));
+}
+// A through lane at a switch needs a bypass. Route along the two
+// outside corners on the supported side, without changing signal timing.
+bool Mission::bypass(const Walker& w,float& x,float& y,float t) const {
+    const auto& src=layout[w.node];
+    if(!operatedFromSide(src.kind) || !scene || !solids.count(src.kind)) return false;
+    float dx=src.x-w.x,dy=src.y-w.y,len=std::hypot(dx,dy);
+    if(len<1 || len>110) return false;
+    // Use the dominant travel axis, including departures from an offset
+    // landing or the final bend of a right-angle walkway.
+    if(std::abs(dx)>std::abs(dy)){dx=std::copysign(1.f,dx);dy=0;}
+    else {dy=std::copysign(1.f,dy);dx=0;}
+    len=(src.x-w.x)*dx+(src.y-w.y)*dy;
+    float lateral=(w.y-src.y)*dx-(w.x-src.x)*dy;
+    float ahead=(x-src.x)*dx+(y-src.y)*dy;
+    float side=(y-src.y)*dx-(x-src.x)*dy;
+    if(ahead<-len+1 || std::abs(side-lateral)>2*(ahead+len)) return false;
+    float far=std::min(ahead,reach(src,dx,dy)+1.f);
+    float best=1e9f,ox=0,oy=0;
+    for(float sign:{1.f,-1.f}){
+        float offset=(reach(src,-dy*sign,dx*sign)-.25f)*sign;
+        if(std::abs(layout[w.target].z-w.z)>36) offset+=sign*18;
+        float shift=offset-lateral;
+        float ax=w.x-dy*shift,ay=w.y+dx*shift;
+        float bx=src.x+dx*far-dy*offset,by=src.y+dy*far+dx*offset;
+        auto supported=[&](float px,float py){
+            // PUZ panel origins can sit on a four-unit stud above a walkway.
+            return hasFloor(px,py,w.z) || hasFloor(px,py,w.z-4);
+        };
+        if(!supported(ax,ay) || !supported(bx,by) ||
+           !supported((ax+bx)*.5f,(ay+by)*.5f)) continue;
+        float first=std::abs(shift),second=len+far,last=std::hypot(x-bx,y-by);
+        float distance=first+second+last;
+        if(distance>=best) continue;
+        best=distance;
+        float u=t*distance;
+        if(u<first){ox=w.x-dy*shift*u/first;oy=w.y+dx*shift*u/first;}
+        else if(u<first+second){ox=ax+dx*(u-first);oy=ay+dy*(u-first);}
+        else {float k=(u-first-second)/std::max(.001f,last);ox=bx+(x-bx)*k;oy=by+(y-by)*k;}
+    }
+    if(best>=1e9f) return false;
+    x=ox;y=oy;return true;
 }
 // Both collision reservations and rendered positions follow the same route.
 // The fourth component is the normalized ladder phase, or -1 while walking.
@@ -1002,12 +1084,20 @@ std::array<float,4> Mission::path(const Walker& w,float t) const {
     }
     // The switch node is at the pivot, behind the push plate. Stop at
     // arm's reach on the incoming lane, retaining the authored trigger tick.
-    if(!w.corner && !w.jump && w.supported>=1 && b.kind=="U0045" &&
-       layout[w.id].kind.rfind("T001",0)==0){
+    float x=w.corner?w.viaX:b.x,y=w.corner?w.viaY:b.y;
+    bool actor=layout[w.id].kind.rfind("T001",0)==0;
+    if(actor && !w.corner && w.supported>=1 && operatedFromSide(b.kind)){
         float distance=std::hypot(b.x-w.x,b.y-w.y);
-        if(distance>0) xy*=std::max(0.f,1-48.f/distance);
+        if(distance>0){
+            float gap=reach(b,(w.x-b.x)/distance,(w.y-b.y)/distance);
+            float k=std::min(1.f,std::max(48.f,gap+5.f)/distance);
+            x+=(w.x-b.x)*k;y+=(w.y-b.y)*k;
+        }
     }
-    return {w.x+((w.corner?w.viaX:b.x)-w.x)*xy,w.y+((w.corner?w.viaY:b.y)-w.y)*xy,
+    if(!actor || w.jump || w.supported<1 || !bypass(w,x,y,xy)){
+        x=w.x+(x-w.x)*xy;y=w.y+(y-w.y)*xy;
+    }
+    return {x,y,
             level+(b.z-w.z)*z+(w.jump?480*flight*(1-flight):0),climb};
 }
 bool Mission::lessonReady() const {
@@ -1062,6 +1152,15 @@ void Mission::advance(Walker& w){
                 a.x=bomb.x+layout[w.id].x-layout[id].x;
                 a.y=bomb.y+layout[w.id].y-layout[id].y;
                 a.z=bomb.z+layout[w.id].z-layout[id].z;
+                const auto& panel=layout[r.hit];
+                if(operatedFromSide(panel.kind)){
+                    float dx=r.x-panel.x,dy=r.y-panel.y,d=std::hypot(dx,dy);
+                    if(d>0){
+                        dx/=d;dy/=d;
+                        float gap=reach(panel,dx,dy)+4.f-(a.x-panel.x)*dx-(a.y-panel.y)*dy;
+                        if(gap>0){a.x+=gap*dx;a.y+=gap*dy;}
+                    }
+                }
                 return;
             }
             if(!bomb.visible){

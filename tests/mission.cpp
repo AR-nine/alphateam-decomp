@@ -94,7 +94,12 @@ int main(int argc,char** argv){
             CHECK(w->parse(hal::member(archive,key.c_str())) && w->training==lesson);
             std::vector<engine::Instance> list;
             for(unsigned i=0;i<w->count;++i) list.emplace_back(w->actors[i]);
-            engine::Mission m(*w,list);
+            engine::Scene lessonScene({*disk},nullptr);
+            for(auto& o:list){
+                if(o.kind=="CU0001" || o.kind=="CU0003") o.visible=false;
+                if(o.visible) lessonScene.load(o.kind);
+            }
+            engine::Mission m(*w,list,&lessonScene);
             if(lesson==2){
                 engine::Scene scene({*disk},nullptr);
                 unsigned lift=w->count,button=w->count;
@@ -137,6 +142,13 @@ int main(int argc,char** argv){
             CHECK(m.state()==engine::Phase::Running);
             for(int t=0;t<300;++t){
                 m.tick();
+                if(lesson>=3){
+                    auto motor=std::find_if(list.begin(),list.end(),[](auto& o){return o.kind=="U0175";});
+                    auto actor=std::find_if(list.begin(),list.end(),[](auto& o){return o.kind.rfind("T001",0)==0;});
+                    CHECK(motor!=list.end() && actor!=list.end());
+                    CHECK(motor->x-actor->x>=54);
+                    if(m.state()==engine::Phase::Complete) CHECK(motor->x-actor->x<65);
+                }
                 if(lesson==2){
                     auto actor=std::find_if(list.begin(),list.end(),[](auto& o){return o.kind=="T0012";});
                     CHECK(actor!=list.end() && actor->x<=-57.99f);

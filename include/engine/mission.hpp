@@ -55,6 +55,8 @@ class Mission {
     struct Collision {unsigned id,start;float dx,dy;};
     std::vector<Collision> collisions;
     void collide(Walker&);
+    bool bypass(const Walker&,float&,float&,float) const;
+    float reach(const Instance&,float,float) const;
     std::array<float,4> path(const Walker&,float) const;
     std::vector<Fall> falls;
     std::vector<std::pair<unsigned,unsigned>> shocks;
@@ -110,6 +112,7 @@ public:
     // transform descends, so it cannot trip switches on a lower floor.
     Instance displayed(unsigned id) const;
     bool open() const;
+    bool sideControl(unsigned) const;
     bool editable(unsigned) const;
     const std::vector<unsigned>& inventory() const {return tools;}
     bool available(unsigned i) const;
