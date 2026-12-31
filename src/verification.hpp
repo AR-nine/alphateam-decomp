@@ -33,7 +33,7 @@ struct Verification {
             m.apply(*plan);
         }
     }
-    void input(hal::Input& in,engine::Screen screen,bool menu,engine::Hud& hud,
+    void input(hal::DisplayFit fit,hal::Input& in,engine::Screen screen,bool menu,engine::Hud& hud,
                engine::Headquarters& hq,engine::Scene& scene,const std::vector<engine::Instance>& list){
         using engine::Screen;
         if(in.quit) throw std::runtime_error("Interrupted verification");
@@ -54,7 +54,7 @@ struct Verification {
             for(int y=40;y<720;y+=24) for(int x=32;x<1152;x+=24){
                 if((x<270 && y<190) || hud.layout.home(x,y)>=0) continue;
                 in.x=x/576.f-1;in.y=1-y/360.f;
-                if(hq.pick(scene,list,in.x,in.y)==action){
+                if(hq.pick(scene,list,in.x*fit.x/fit.lens,in.y*fit.y)==action){
                     in.click=true;
                     std::printf("HQ mesh click %d at %d %d\n",action,x,y);return;
                 }

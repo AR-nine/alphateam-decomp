@@ -328,6 +328,7 @@ int main(int argc,char** argv) try {
                 scene.hover=panel.screen==Screen::Headquarters && !menu.open?panel.selected:-1;
             }
             scene.frame=cinematic?reelTick:world.ticks;
+            view=host->display().projectView(view);
             host->begin(view);
             for(unsigned i=0;i<world.count;++i){
                 const auto obj=mission->displayed(i);
@@ -382,7 +383,11 @@ int main(int argc,char** argv) try {
             if(panel.screen==Screen::Game && !menu.open) hud->marker(toolbox,view,mission->state()==engine::Phase::Planning);
             if(debug || !toolbox.route.empty()) hud->wires(*mission,toolbox,objects,view);
             host->scaleOverlay(true);
-            if(panel.screen==Screen::Game && !menu.open) hud->draw(levelName,*mission,toolbox,objects);
+            if(panel.screen==Screen::Game && !menu.open){
+                auto fit=host->display();
+                hud->contextMenu(toolbox,view,mission->state()==engine::Phase::Planning,fit.x,fit.y);
+                hud->draw(levelName,*mission,toolbox,objects);
+            }
         };
         auto soundtrack=[&](){
             int episode=levelName[0]=='M' && levelName[1]>='1' && levelName[1]<='4'?levelName[1]-'0':1;
@@ -540,8 +545,10 @@ int main(int argc,char** argv) try {
             hal::Input frameInput{};
             if(host){
                 auto input=host->poll();
+                const auto fit=host->display();
                 if(verify.enabled){
-                    verify.input(input,panel.screen,menu.open,*hud,hq,scene,objects);
+                    verify.input(fit,input,panel.screen,menu.open,*hud,hq,scene,objects);
+                    input.x*=fit.x;input.y*=fit.y;
                     if(panel.screen==Screen::Game && !verify.started && ++verify.plans==4){
                         verify.prepare(*mission,resources,objects,world.training,levelName);
                         input.activate=verify.started=true;
@@ -565,9 +572,10 @@ int main(int argc,char** argv) try {
                     }
                 }
                 if(input.quit) return automatic || tour?2:0;
-                float scale=profile.options.v[hal::Scale]*.01f;
+                input.panX/=fit.lens;
+                input.dragX/=fit.x;input.dragY/=fit.y;
                 float worldX=input.x,worldY=input.y;
-                input.x/=scale;input.y/=scale;
+                input.x/=fit.x;input.y/=fit.y;
                 if(panel.screen==Screen::Settings){
                     if(settings.update(input,profile,*host)){
                         if(verify.enabled) std::printf("settings tab=%d russian=%d\n",settings.tab,int(profile.russian));
@@ -601,7 +609,7 @@ int main(int argc,char** argv) try {
                     if(!input.usingPad && input.cycle && !follow){
                         input.preset=input.cycle;input.cycle=0;
                     }
-                    int context=hud->contextHit(worldX,worldY);
+                    int context=hud->contextHit(input.x,input.y);
                     if(context>=0 && input.click){
                         toolbox.contextAction(context);
                         input.click=false;
@@ -704,7 +712,7 @@ int main(int argc,char** argv) try {
                             hud->cursorX=input.x;hud->cursorY=input.y;
                             float x=(1+input.x)*576,y=(1-input.y)*360;
                             int target=hud->layout.home(x,y);
-                            if(target<0) target=hq.pick(scene,objects,worldX,worldY);
+                            if(target<0) target=hq.pick(scene,objects,worldX/fit.lens,worldY);
                             if(target>=0) panel.selected=target;
                             if(input.click) pick=target;
                         }
@@ -848,7 +856,7 @@ int main(int argc,char** argv) try {
                 {
                     if(input.reset) mission->reset();
                     if(world.training && !input.usingPad && input.click && mission->state()==engine::Phase::Planning){
-                        float x=(input.x+1)*576,y=(1-input.y)*360;
+                        float x=(worldX/fit.x+1)*576,y=(1-worldY/fit.y)*360;
                         float top=hud->objective?106.f:65.f;
                         if(x>=18 && x<548 && y>=top && y<top+39){
                             input.click=false;
@@ -857,10 +865,11 @@ int main(int argc,char** argv) try {
                     }
                     if(!automatic){
                         auto action=input;
-                        if(!overRack && worldY<=-.70555f) action.click=action.remove=action.rotate=false;
+                        toolbox.rackInput=overRack;
+                        toolbox.lens=fit.lens;
                         int previous=toolbox.selected;
                         if(input.slot || (input.cycle && input.usingPad && mission->state()==engine::Phase::Planning)) hud->expanded=true;
-                        toolbox.handle(action,director.active?director.shot:orbit.view());
+                        toolbox.handle(action,fit.projectView(director.active?director.shot:orbit.view()));
                         if(previous>=0 && toolbox.selected<0 && hud->hot!=7) hud->expanded=false;
                         if(previous!=toolbox.selected && toolbox.selected>=0) hud->cue(*host,"MouseSelectSound");
                         rejected=toolbox.invalid && (input.click || input.put);
@@ -877,9 +886,11 @@ int main(int argc,char** argv) try {
                 frameInput=input;
                 auto previewInput=input;
                 if(overRack){input.x=worldX;input.y=worldY;}
-                orbit.step(input,objects,director.automatic && mission->state()==engine::Phase::Running);
+                auto cameraInput=input;
+                cameraInput.x/=fit.lens;
+                orbit.step(cameraInput,objects,director.automatic && mission->state()==engine::Phase::Running);
                 int lastHover=toolbox.hover;
-                toolbox.preview(previewInput,director.active?director.shot:orbit.view());
+                toolbox.preview(previewInput,fit.projectView(director.active?director.shot:orbit.view()));
                 if(toolbox.hover>=0 && toolbox.hover!=lastHover) hud->cue(*host,"ButtonOverSound");
                 hud->cursorX=input.x;hud->cursorY=input.y;
             }
@@ -949,7 +960,7 @@ int main(int argc,char** argv) try {
                     }
                     // The central half of these fixtures contains platforms at
                     // gameplay depth. Sky, HUD and clear pixels must not count.
-                    auto v=orbit.view();
+                    auto v=host->display().projectView(orbit.view());
                     for(float value:v) if(!std::isfinite(value)) return 3;
                     if(orbit.authoredStart && !padPreview){
                         auto startEye=orbit.cameras.shots[orbit.presets[orbit.initial]].eye;

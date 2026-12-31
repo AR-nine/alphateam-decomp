@@ -30,8 +30,8 @@ bool Toolbox::locate(float x,float y,const Matrix& v,Point& best) const {
 void Toolbox::preview(const hal::Input& in,const Matrix& v){
     hint=0;pointed=hover=-1;angle=0;
     if(mission.state()!=Phase::Planning || std::abs(in.x)>1 || std::abs(in.y)>1) return;
-    if(in.y<=-.8f){hover=first()+int((in.x+1)*4.5f);return;}
-    if(in.y<-.70555f || in.y>.86667f) return;
+    if(rackInput && in.y<=-.8f){hover=first()+int((in.x+1)*4.5f);return;}
+    if(rackInput && (in.y<-.70555f || in.y>.86667f)) return;
     if(selected>=0){
         auto id=mission.inventory()[selected];
         angle=objects[id].angle*objects[id].az;
@@ -45,7 +45,7 @@ void Toolbox::preview(const hal::Input& in,const Matrix& v){
         auto p=project(v,o.x,o.y,o.z+4);
         if(!p.valid) continue;
         float dx=(p.x-in.x),dy=p.y-in.y;
-        float d=std::hypot(dx*1.6f,dy);
+        float d=std::hypot(dx*1.6f/lens,dy);
         if(d<nearest){pointed=int(i);cell={o.x,o.y,o.z};hint=3;angle=o.angle*o.az;nearest=d;}
     }
     if(!hint && locate(in.x,in.y,v,cell)) hint=4;
@@ -69,15 +69,15 @@ void Toolbox::contextAction(int action){
 }
 void Toolbox::handle(const hal::Input& raw,const Matrix& v){
     auto in=raw;
-    if(in.click && in.y<=-.70555f && in.y>-.8f && in.x>=.4f){
+    if(rackInput && in.click && in.y<=-.70555f && in.y>-.8f && in.x>=.4f){
         float x=(in.x+1)*576;
         in.click=false;
         if(x<920){linkMode=!linkMode;route.clear();selected=-1;}
         else if(x<1032) in.reverse=true;
         else in.cancel=true;
     }
-    if(in.click && linkMode && in.y>-.70555f && in.y<.86667f){in.link=true;in.click=false;}
-    if(in.slot || in.cycle || (in.click && in.y<=-.8f)){route.clear();linkMode=false;}
+    if(in.click && linkMode && (!rackInput || (in.y>-.70555f && in.y<.86667f))){in.link=true;in.click=false;}
+    if(in.slot || in.cycle || (rackInput && in.click && in.y<=-.8f)){route.clear();linkMode=false;}
     if(mission.state()!=Phase::Planning || in.reset || in.cancel || in.activate){
         route.clear();selected=-1;invalid=false;linkMode=false;return;
     }
@@ -89,12 +89,12 @@ void Toolbox::handle(const hal::Input& raw,const Matrix& v){
     if(in.reverse && selected>=0) invalid=!mission.reverse(items[selected]);
     if(!in.click && !in.put && !in.remove && !in.rotate && !in.link) return;
     invalid=false;
-    if(in.y<=-.70555f && in.y>-.8f && in.click){
+    if(rackInput && in.y<=-.70555f && in.y>-.8f && in.click){
         if(in.x<-.64f && n>perPage) selected=first()+perPage<n?first()+perPage:0;
         return;
     }
-    if(in.y>=.86667f) return;
-    if(in.y<=-.80f && !in.put && !in.rotate){
+    if(rackInput && in.y>=.86667f) return;
+    if(rackInput && in.y<=-.80f && !in.put && !in.rotate){
         int item=first()+int((in.x+1)*.5f*perPage);
         if(item>=0 && item<n){
             if(in.remove) mission.store(items[item]);
@@ -112,7 +112,7 @@ void Toolbox::handle(const hal::Input& raw,const Matrix& v){
         float z=o.z+(o.kind=="OG0004"?20:4);
         auto p=project(v,o.x,o.y,z);
         if(!p.valid) continue;
-        float dx=(p.x-in.x)*1.6f,dy=p.y-in.y;
+        float dx=(p.x-in.x)*1.6f/lens,dy=p.y-in.y;
         if(dx*dx+dy*dy<best){best=dx*dx+dy*dy;pick=i;}
     }
     if(in.link){

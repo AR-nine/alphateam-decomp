@@ -71,6 +71,7 @@ public:
     void settings(const Settings&,const hal::Host&);
     void fade(float);
     void credits(unsigned page);
+    void contextMenu(const Toolbox&,const Matrix&,bool,float,float);
     void marker(const Toolbox&,const Matrix&,bool);
     const Profile* profile=nullptr;
     Hud(Resources,hal::IRenderer&);

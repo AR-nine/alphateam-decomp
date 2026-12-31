@@ -11,7 +11,8 @@ class Toolbox {
 public:
     Point cell{};
     int hint=0,hover=-1,pointed=-1;
-    float angle=0;
+    float angle=0,lens=1;
+    bool rackInput=true;
     void preview(const hal::Input&,const Matrix&);
 public:
     std::vector<unsigned> route;

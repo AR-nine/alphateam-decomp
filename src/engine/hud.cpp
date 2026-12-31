@@ -269,11 +269,15 @@ void Hud::miniature(const Model& model,Rect r){
     }
 }
 static void outline(std::vector<Vertex>&,Rect);
-void Hud::marker(const Toolbox& box,const Matrix& view,bool planning){
+void Hud::contextMenu(const Toolbox& box,const Matrix& view,bool planning,float sx,float sy){
     popup={};
     if(planning && box.selected>=0){
         auto focus=box.anchor(view);
-        popup=context(focus);
+        if(std::abs(focus.x)<=1 && std::abs(focus.y)<=1){
+            focus.x=std::clamp(focus.x/sx,-1.f,1.f);
+            focus.y=std::clamp(focus.y/sy,-.68f,1.f);
+            popup=context(focus);
+        }
         if(popup.w){
             std::vector<Vertex> frame;
             auto r=popup;
@@ -283,11 +287,13 @@ void Hud::marker(const Toolbox& box,const Matrix& view,bool planning){
             const char* icons[]={"ROTATECCW","ROTATECW","TOGGLE","CORDICON","DELETE"};
             for(int i=0;i<5;++i){
                 std::string icon=icons[i];
-                if(i==contextHit(cursorX,cursorY) && assets.get("Etc.pac",(icon+"_ROLL.TGA").c_str())) icon+="_ROLL";
+                if(i==contextHit(cursorX/sx,cursorY/sy) && assets.get("Etc.pac",(icon+"_ROLL.TGA").c_str())) icon+="_ROLL";
                 picture(icon+".TGA",r.x+6+i*52,r.y+11,40,40);
             }
         }
     }
+}
+void Hud::marker(const Toolbox& box,const Matrix& view,bool planning){
     if(pad && planning){
         float x=cursorX,y=cursorY;
         if(box.hint){

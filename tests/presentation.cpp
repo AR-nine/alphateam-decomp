@@ -1,6 +1,7 @@
 #include "engine/effects.hpp"
 #include "engine/menu.hpp"
 #include "hal/avi.hpp"
+#include "hal/host.hpp"
 #include <sstream>
 #include <fstream>
 #include <algorithm>
@@ -12,6 +13,13 @@ static void check(bool value){
 }
 int main(){
     using namespace engine;
+    for(auto [w,h]:{std::pair{800,600},{1920,1080},{2560,1080},{720,960}}){
+        auto f=hal::DisplayFit::fit(w,h,100);
+        check(std::abs(w*f.x/(h*f.y)-4.f/3)<.0001f);
+        check(std::max(f.x,f.y)==1 && std::abs(w*f.lens/h-1.6f)<.0001f);
+        auto v=f.projectView(pose());
+        check(v[0]==f.lens && v[5]==1 && v[10]==1);
+    }
     const char puz[]="PUZVER 1\r\nFOG .3 .2 .1 1.2\r\nBGCOLOR .9 .8 .7\r\nE0000;Env;\nFOG 0 0 0 0";
     Effects fx({reinterpret_cast<const uint8_t*>(puz),sizeof(puz)-1});
     check(fx.air.fog[3]==1.2f && fx.air.sky[2]==.7f);

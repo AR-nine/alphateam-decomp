@@ -198,6 +198,12 @@ class Desktop final: public Host {
     SDL_Window* window=nullptr;
     Options options;
     bool scaling=false,configured=false;
+    DisplayFit display() const override {
+        int w,h;
+        SDL_GL_GetDrawableSize(window,&w,&h);
+        return DisplayFit::fit(w,h,options.v[Scale]);
+    }
+    DisplayFit canvas;
     void scaleOverlay(bool on) override {scaling=on;}
     int master=75;
     std::string keyName(int scan) const override {return SDL_GetScancodeName(SDL_Scancode(scan));}
@@ -400,7 +406,6 @@ public:
         }
         result.leftHeld=primary;
         result.pointerInside=SDL_GetMouseFocus()==window;
-        result.dragX*=std::max(1.f,w/(1.6f*h));result.dragY*=std::max(1.f,h*1.6f/w);
         int count=0;
         auto k=SDL_GetKeyboardState(&count);
         std::copy_n(k,std::min(count,512),result.keys.begin());
@@ -415,8 +420,6 @@ public:
         if(desktopInput) usingPad=false;
         else if(result.pad.active()) usingPad=true;
         result.usingPad=usingPad;
-        result.x*=std::max(1.f,w/(1.6f*h));result.y*=std::max(1.f,h*1.6f/w);
-        result.panX*=std::max(1.f,w/(1.6f*h));result.panY*=std::max(1.f,h*1.6f/w);
         if(std::abs(result.x)>1 || std::abs(result.y)>1) result.click=result.remove=result.rotate=false;
         return result;
     }
@@ -508,11 +511,12 @@ public:
     void sprites(unsigned texture,const std::vector<Vertex>& vertices) override {stream(texture,vertices,true);}
     void effects(const std::vector<Vertex>& vertices) override {stream(0,vertices,true);}
     void overlay(unsigned texture,const std::vector<Vertex>& vertices) override {
-        if(!scaling || options.v[Scale]==100 || (vertices.size()==6 && vertices.front().x==-1 && std::abs(vertices.front().y)==1)){
+        if(!scaling || (!texture && vertices.size()==6 && std::all_of(vertices.begin(),vertices.end(),
+            [](const Vertex& v){return std::abs(v.x)==1 && std::abs(v.y)==1;}))){
             stream(texture,vertices,false);return;
         }
         auto scaled=vertices;
-        for(auto& v:scaled){v.x*=options.v[Scale]*.01f;v.y*=options.v[Scale]*.01f;}
+        for(auto& v:scaled){v.x*=canvas.x;v.y*=canvas.y;}
         stream(texture,scaled,false);
     }
     void stream(unsigned texture,const std::vector<Vertex>& vertices,bool world) {
@@ -539,8 +543,8 @@ public:
     void begin(const Matrix& view) override {
         int w,h;
         SDL_GL_GetDrawableSize(window,&w,&h);
-        int vw=std::min(w,h*8/5),vh=std::min(h,w*5/8);
-        glViewport((w-vw)/2,(h-vh)/2,vw,vh);
+        canvas=display();
+        glViewport(0,0,w,h);
         // Depth clears respect the write mask. Start each frame from the
         // opaque pass state even after a movie, HUD or transparent draw.
         proc<void,U>("glUseProgram")(gl->program);
